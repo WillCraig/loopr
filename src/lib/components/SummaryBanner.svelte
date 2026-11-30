@@ -13,6 +13,10 @@
 		lapGainMeters: number;
 		lapLossMeters: number;
 		maxGradientPct: number;
+		/** The saved file is the commute out and back, with no loop laps. */
+		commuteOnly?: boolean;
+		/** Max grade was measured on the file that will be saved, commute included. */
+		gradeIncludesCommute?: boolean;
 		commute?: {
 			distanceMeters: number;
 			gainMeters: number;
@@ -31,9 +35,17 @@
 	<div class="summary-empty">Drop a route above to see your ride</div>
 {:else}
 	{@const c = view.commute}
-	{@const totalDistanceMeters = view.lapDistanceMeters * view.laps + (c ? 2 * c.distanceMeters : 0)}
-	{@const totalGainMeters = view.lapGainMeters * view.laps + (c ? c.gainMeters + c.lossMeters : 0)}
-	{@const totalLossMeters = view.lapLossMeters * view.laps + (c ? c.gainMeters + c.lossMeters : 0)}
+	{@const commuteDistance = c ? 2 * c.distanceMeters : 0}
+	{@const commuteGain = c ? c.gainMeters + c.lossMeters : 0}
+	{@const totalDistanceMeters = view.commuteOnly
+		? commuteDistance
+		: view.lapDistanceMeters * view.laps + commuteDistance}
+	{@const totalGainMeters = view.commuteOnly
+		? commuteGain
+		: view.lapGainMeters * view.laps + commuteGain}
+	{@const totalLossMeters = view.commuteOnly
+		? commuteGain
+		: view.lapLossMeters * view.laps + commuteGain}
 	<div class="summary" data-testid="summary">
 		<div class="summary-label">Your ride</div>
 		<div class="summary-name" data-testid="summary-name">
@@ -55,9 +67,13 @@
 					{fmtDistance(totalDistanceMeters, units)}
 					<span class="stat-unit">{distUnit(units)}</span>
 				</span>
-				<span class="stat-sub"
-					>{fmtDistance(view.lapDistanceMeters, units)} {distUnit(units)} / lap</span
-				>
+				<span class="stat-sub">
+					{#if view.commuteOnly}
+						no loop added
+					{:else}
+						{fmtDistance(view.lapDistanceMeters, units)} {distUnit(units)} / lap
+					{/if}
+				</span>
 			</div>
 			<div class="stat">
 				<span class="stat-label">Elevation gain</span>
@@ -65,7 +81,13 @@
 					{fmtElev(totalGainMeters, units)}
 					<span class="stat-unit">{elevUnit(units)}</span>
 				</span>
-				<span class="stat-sub">{fmtElev(view.lapGainMeters, units)} {elevUnit(units)} / lap</span>
+				<span class="stat-sub">
+					{#if view.commuteOnly}
+						out and back
+					{:else}
+						{fmtElev(view.lapGainMeters, units)} {elevUnit(units)} / lap
+					{/if}
+				</span>
 			</div>
 			<div class="stat">
 				<span class="stat-label">Elevation loss</span>
@@ -73,7 +95,13 @@
 					{fmtElev(totalLossMeters, units)}
 					<span class="stat-unit">{elevUnit(units)}</span>
 				</span>
-				<span class="stat-sub">{fmtElev(view.lapLossMeters, units)} {elevUnit(units)} / lap</span>
+				<span class="stat-sub">
+					{#if view.commuteOnly}
+						out and back
+					{:else}
+						{fmtElev(view.lapLossMeters, units)} {elevUnit(units)} / lap
+					{/if}
+				</span>
 			</div>
 			<div class="stat">
 				<span class="stat-label">Max grade</span>
@@ -81,18 +109,21 @@
 					{view.maxGradientPct.toFixed(1)}
 					<span class="stat-unit">%</span>
 				</span>
-				<span class="stat-sub">per loop</span>
+				<span class="stat-sub">{view.gradeIncludesCommute ? 'in the file' : 'per loop'}</span>
 			</div>
 			<div class="stat">
 				<span class="stat-label">Laps</span>
-				<span class="stat-value" data-testid="summary-laps">{view.laps}</span>
-				<span class="stat-sub"
-					>{view.laps === 1
-						? view.outAndBack
-							? 'there and back'
-							: 'single loop'
-						: 'repetitions'}</span
+				<span class="stat-value" data-testid="summary-laps">{view.commuteOnly ? 0 : view.laps}</span
 				>
+				<span class="stat-sub">
+					{#if view.commuteOnly}
+						commute only
+					{:else if view.laps === 1}
+						{view.outAndBack ? 'there and back' : 'single loop'}
+					{:else}
+						repetitions
+					{/if}
+				</span>
 			</div>
 		</div>
 	</div>

@@ -5,20 +5,25 @@
 		LapCapExceededError,
 		NoTrackError,
 		TooFewPointsError,
+		buildDownload,
+		commuteCoversTarget,
 		computeSummary,
+		fileMaxGradientPct,
 		gpxIsPointToPoint,
 		isPointToPoint,
+		listTracks,
 		outAndBack,
 		parseGpx,
-		repeat,
 		serializeGpx,
-		startEndGapMeters
+		startEndGapMeters,
+		withOnlyTrack
 	} from '$lib/gpx';
 	import type { Gpx, Units } from '$lib/gpx';
 	import { distToMeters, elevToMeters, safeFilename } from '$lib/format';
 	import { SAMPLE_FILENAME, sampleGpxText } from '$lib/sample';
 
 	import DownloadButton from '$lib/components/DownloadButton.svelte';
+	import TrackPicker from '$lib/components/TrackPicker.svelte';
 	import DropZone from '$lib/components/DropZone.svelte';
 	import type { DropError, DropState, LoadedSummary } from '$lib/components/DropZone.svelte';
 	// import HowToUse from '$lib/components/HowToUse.svelte'; // re-add when the commented-out section below is restored
@@ -55,22 +60,31 @@
 	let commuteFilename = $state('');
 	let commuteError = $state<DropError | null>(null);
 	let commuteLoading = $state(false);
+	/** True when the rider chose the commute by itself instead of keeping one lap. */
+	let commuteOnly = $state(false);
+	let selectedTrackIndex = $state(0);
 
 	const activeCommute = $derived(commuteEnabled ? commuteParsed : null);
+	const trackIndex = $derived(
+		parsed && selectedTrackIndex < parsed.tracks.length ? selectedTrackIndex : 0
+	);
+	const trackListings = $derived(parsed ? listTracks(parsed) : []);
+	/** The one track the review, the lap target, and the download describe. */
+	const chosenGpx = $derived(parsed ? withOnlyTrack(parsed, trackIndex) : null);
 
 	// ── Out-and-back (A-B → A-B-A) ───────────────────────────────────────────
 	let outAndBackOn = $state(false);
-	const isP2P = $derived(parsed ? gpxIsPointToPoint(parsed) : false);
+	const isP2P = $derived(chosenGpx ? gpxIsPointToPoint(chosenGpx) : false);
 	const oabActive = $derived(isP2P && outAndBackOn);
 	const p2pGapMeters = $derived.by(() => {
-		if (!parsed) return 0;
-		const t = parsed.tracks.find(isPointToPoint);
+		if (!chosenGpx) return 0;
+		const t = chosenGpx.tracks.find(isPointToPoint);
 		return t ? startEndGapMeters(t) : 0;
 	});
 	/** What every downstream consumer (summary, laps, download) sees: the
-	 *  dropped GPX with P2P tracks mirrored into A-B-A when the toggle is on. */
+	 *  chosen track, mirrored into A-B-A when that track is point-to-point. */
 	const effectiveGpx = $derived(
-		parsed && oabActive ? outAndBack(parsed, { turnaround: addMarkers }) : parsed
+		chosenGpx && oabActive ? outAndBack(chosenGpx, { turnaround: addMarkers }) : chosenGpx
 	);
 
 	// ── Derived state ────────────────────────────────────────────────────────
@@ -124,15 +138,7 @@
 	const effectiveLaps = $derived(mode === 'laps' ? laps : (computedLaps ?? 1));
 	const overCap = $derived(effectiveLaps > 100);
 
-	const sourceTrackName = $derived(parsed?.tracks[0]?.name ?? 'Repeated route');
-	const defaultRidename = $derived.by(() => {
-		if (oabActive) {
-			const base = `${sourceTrackName} out & back`;
-			return effectiveLaps > 1 ? `${base} x${effectiveLaps}` : base;
-		}
-		return `${sourceTrackName} x${effectiveLaps}`;
-	});
-	const ridename = $derived(customName.trim() || defaultRidename);
+	const sourceTrackName = $derived(chosenGpx?.tracks[0]?.name || 'Repeated route');
 
 	const dropState: DropState = $derived(
 		loading ? 'loading' : error ? 'error' : parsed ? 'loaded' : 'empty'
@@ -145,14 +151,14 @@
 	// Always describes the file as dropped (one-way for P2P routes); the
 	// out-and-back callout and the Review section communicate the conversion.
 	const loadedSummary: LoadedSummary | null = $derived.by(() => {
-		if (!parsed) return null;
-		const km = computeSummary(parsed, 'km').tracks[0];
+		if (!chosenGpx) return null;
+		const km = computeSummary(chosenGpx, 'km').tracks[0];
 		if (!km) return null;
 		return {
 			filename,
 			distanceMeters: km.totalDistance * 1000,
 			gainMeters: km.elevationGain,
-			pointCount: parsed.tracks.reduce((sum, t) => sum + t.points.length, 0)
+			pointCount: chosenGpx.tracks[0]?.points.length ?? 0
 		};
 	});
 
@@ -173,19 +179,63 @@
 		commuteEnabled && commuteLoaded ? commuteLoaded.distanceMeters : null
 	);
 
+	const coversTarget = $derived(
+		commuteCoversTarget({
+			mode,
+			targetMeters:
+				mode === 'elevation' ? elevToMeters(minElevation, units) : distToMeters(minDistance, units),
+			commuteCountsTowardTarget:
+				mode === 'distance'
+					? minDistInclCommute
+					: mode === 'elevation'
+						? minElevInclCommute
+						: false,
+			commuteOneWayMeters: commuteDistanceMeters ?? 0,
+			commuteRoundTripGainMeters: commuteGainRoundTripMeters ?? 0
+		})
+	);
+	const saveCommuteOnly = $derived(commuteOnly && coversTarget);
+
+	const defaultRidename = $derived.by(() => {
+		if (saveCommuteOnly) {
+			const commuteName = activeCommute?.tracks[0]?.name || 'Commute';
+			return `${commuteName} out & back`;
+		}
+		if (oabActive) {
+			const base = `${sourceTrackName} out & back`;
+			return effectiveLaps > 1 ? `${base} x${effectiveLaps}` : base;
+		}
+		return `${sourceTrackName} x${effectiveLaps}`;
+	});
+	const ridename = $derived(customName.trim() || defaultRidename);
+
+	const plannedRide = $derived.by(() => {
+		if (!effectiveGpx) return null;
+		return buildDownload({
+			loop: effectiveGpx,
+			laps: Math.min(effectiveLaps, 100),
+			name: ridename,
+			markers: false,
+			commute: activeCommute,
+			commuteOnly: saveCommuteOnly
+		});
+	});
+
 	const summaryView: SummaryView | null = $derived.by(() => {
-		if (!effectiveGpx || !trackSummary) return null;
+		if (!effectiveGpx || !trackSummary || !plannedRide) return null;
 		const summary = computeSummary(effectiveGpx, 'km', activeCommute ?? undefined);
 		const km = summary.tracks[0];
 		if (!km) return null;
 		return {
 			name: ridename,
-			laps: effectiveLaps,
-			outAndBack: oabActive,
+			laps: saveCommuteOnly ? 0 : effectiveLaps,
+			outAndBack: saveCommuteOnly ? false : oabActive,
+			commuteOnly: saveCommuteOnly,
 			lapDistanceMeters: km.distancePerLap * 1000,
 			lapGainMeters: km.elevationGain,
 			lapLossMeters: km.elevationLoss,
-			maxGradientPct: km.maxGradientPct,
+			maxGradientPct: fileMaxGradientPct(plannedRide),
+			gradeIncludesCommute: activeCommute !== null,
 			commute: summary.commute
 				? {
 						distanceMeters: summary.commute.distance * 1000,
@@ -205,7 +255,7 @@
 		} else if (overCap) {
 			downloadEnabled = false;
 			disabledReason = 'Too many laps. Lower the target or pick a longer loop.';
-		} else if (mode === 'elevation' && (!lapGainMeters || lapGainMeters <= 0)) {
+		} else if (mode === 'elevation' && !saveCommuteOnly && (!lapGainMeters || lapGainMeters <= 0)) {
 			downloadEnabled = false;
 			disabledReason =
 				'This loop has no recorded elevation data. Switch to laps or distance, or use a route that includes elevation.';
@@ -288,7 +338,8 @@
 		}
 		parsed = result.gpx;
 		filename = result.name;
-		applyOutAndBackDefaults(result.gpx);
+		selectedTrackIndex = 0;
+		applyOutAndBackDefaults(withOnlyTrack(result.gpx, 0));
 	}
 
 	/** P2P routes default to out-and-back with a single lap — the zero-click
@@ -308,7 +359,8 @@
 		try {
 			parsed = parseGpx(sampleGpxText());
 			filename = SAMPLE_FILENAME;
-			applyOutAndBackDefaults(parsed);
+			selectedTrackIndex = 0;
+			applyOutAndBackDefaults(withOnlyTrack(parsed, 0));
 		} catch (e) {
 			error = errorFor(e, SAMPLE_FILENAME);
 		} finally {
@@ -323,6 +375,13 @@
 		customName = '';
 		renameOpen = false;
 		outAndBackOn = false;
+		selectedTrackIndex = 0;
+	}
+
+	function handleTrackSelect(index: number) {
+		selectedTrackIndex = index;
+		if (!parsed) return;
+		applyOutAndBackDefaults(withOnlyTrack(parsed, index));
 	}
 
 	async function handleCommuteFile(file: File) {
@@ -350,21 +409,24 @@
 	function handleDownload() {
 		if (!effectiveGpx || !downloadEnabled) return;
 		try {
-			const repeated = repeat(effectiveGpx, {
-				mode: { type: 'count', n: effectiveLaps },
-				lapWaypoints: addMarkers,
-				// Always override so the track name in the file matches the UI.
-				nameOverride: ridename,
-				commute: activeCommute ?? undefined
+			const repeated = buildDownload({
+				loop: effectiveGpx,
+				laps: effectiveLaps,
+				name: ridename,
+				markers: addMarkers,
+				commute: activeCommute,
+				commuteOnly: saveCommuteOnly
 			});
 			const xml = serializeGpx(repeated, pkgVersion);
 			const stem = filename.replace(/\.gpx$/i, '');
-			const lapsPart = oabActive
-				? effectiveLaps > 1
-					? `-out-and-back-x${effectiveLaps}`
-					: '-out-and-back'
-				: `-x${effectiveLaps}`;
-			const suffix = activeCommute ? `${lapsPart}-with-commute` : lapsPart;
+			const lapsPart = saveCommuteOnly
+				? '-commute-only'
+				: oabActive
+					? effectiveLaps > 1
+						? `-out-and-back-x${effectiveLaps}`
+						: '-out-and-back'
+					: `-x${effectiveLaps}`;
+			const suffix = !saveCommuteOnly && activeCommute ? `${lapsPart}-with-commute` : lapsPart;
 			const outName = `${safeFilename(`${stem}${suffix}`)}.gpx`;
 			const blob = new Blob([xml], { type: 'application/gpx+xml' });
 			const url = URL.createObjectURL(blob);
@@ -424,6 +486,14 @@
 				onSample={handleSample}
 				onClear={handleClear}
 			/>
+			{#if parsed && trackListings.length > 1}
+				<TrackPicker
+					tracks={trackListings}
+					selected={trackIndex}
+					{units}
+					onSelect={handleTrackSelect}
+				/>
+			{/if}
 			{#if parsed && isP2P}
 				<OutAndBackCallout
 					gapMeters={p2pGapMeters}
@@ -462,6 +532,36 @@
 						onClear={handleCommuteClear}
 					/>
 					<p class="commute-hint">Used for the ride out; reversed for the ride home.</p>
+					{#if commuteParsed && commuteParsed.tracks.length > 1}
+						<p class="commute-hint" data-testid="commute-track-note">
+							Using the first track, {listTracks(commuteParsed)[0]?.name ?? 'Track 1'}.
+						</p>
+					{/if}
+					{#if coversTarget}
+						<fieldset class="commute-choice" data-testid="commute-covers">
+							<legend>The commute alone already meets this target.</legend>
+							<label class="scope-option">
+								<input
+									type="radio"
+									name="commute-fit"
+									checked={!commuteOnly}
+									data-testid="commute-keep-lap"
+									onchange={() => (commuteOnly = false)}
+								/>
+								Keep one lap anyway
+							</label>
+							<label class="scope-option">
+								<input
+									type="radio"
+									name="commute-fit"
+									checked={commuteOnly}
+									data-testid="commute-only"
+									onchange={() => (commuteOnly = true)}
+								/>
+								Save the commute by itself
+							</label>
+						</fieldset>
+					{/if}
 				{/if}
 			</div>
 		</section>

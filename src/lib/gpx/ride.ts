@@ -1,0 +1,126 @@
+import { samePoint } from './geo';
+import { repeat } from './repeat';
+import { computeSummary, maxGradientPct } from './summary';
+import type { Gpx, RepeatConfig, TrackPoint } from './types';
+
+/** One row in the track picker. Distances and gain are meters. */
+export interface TrackListing {
+	index: number;
+	name: string;
+	distanceMeters: number;
+	gainMeters: number;
+	pointCount: number;
+}
+
+export type RideLengthMode = 'laps' | 'distance' | 'elevation';
+
+export interface DownloadPlan {
+	/** The loop to repeat. Callers pass a single track; other tracks are not written. */
+	loop: Gpx;
+	laps: number;
+	name: string;
+	markers: boolean;
+	commute: Gpx | null;
+	/** Write the commute out and back and leave the loop out. */
+	commuteOnly: boolean;
+}
+
+/**
+ * A copy of `gpx` that contains only the track at `index`. Waypoints and routes
+ * stay, because those are file-level and the other tracks are what we drop.
+ */
+export function withOnlyTrack(gpx: Gpx, index: number): Gpx {
+	const track = gpx.tracks[index] ?? gpx.tracks[0];
+	return {
+		tracks: track ? [{ name: track.name, points: track.points.slice() }] : [],
+		waypoints: gpx.waypoints.map((w) => ({ ...w })),
+		routes: gpx.routes.map((r) => ({ rawXml: r.rawXml })),
+		metadata: gpx.metadata ? { ...gpx.metadata } : undefined
+	};
+}
+
+/** Name, distance, gain, and point count for every track, in file order. */
+export function listTracks(gpx: Gpx): TrackListing[] {
+	return gpx.tracks.map((track, index) => {
+		const summary = computeSummary(withOnlyTrack(gpx, index), 'km').tracks[0];
+		const name = track.name && track.name.length > 0 ? track.name : `Track ${index + 1}`;
+		return {
+			index,
+			name,
+			distanceMeters: (summary?.totalDistance ?? 0) * 1000,
+			gainMeters: summary?.elevationGain ?? 0,
+			pointCount: track.points.length
+		};
+	});
+}
+
+/**
+ * True when a commute that counts toward the target is already long enough
+ * that the page would otherwise keep one lap anyway.
+ */
+export function commuteCoversTarget(input: {
+	mode: RideLengthMode;
+	targetMeters: number;
+	commuteCountsTowardTarget: boolean;
+	commuteOneWayMeters: number;
+	commuteRoundTripGainMeters: number;
+}): boolean {
+	if (!input.commuteCountsTowardTarget) return false;
+	switch (input.mode) {
+		case 'laps':
+			return false;
+		case 'distance':
+			return input.commuteOneWayMeters > 0 && 2 * input.commuteOneWayMeters >= input.targetMeters;
+		case 'elevation':
+			return (
+				input.commuteRoundTripGainMeters > 0 &&
+				input.commuteRoundTripGainMeters >= input.targetMeters
+			);
+		default: {
+			const exhaustive: never = input.mode;
+			return exhaustive;
+		}
+	}
+}
+
+/** The first commute track, out and back, with the shared far point stored once. */
+export function commuteRoundTrip(commute: Gpx, name: string): Gpx {
+	const track = commute.tracks[0];
+	return {
+		tracks: [{ name, points: track ? mirrorPoints(track.points) : [] }],
+		waypoints: commute.waypoints.map((w) => ({ ...w })),
+		routes: commute.routes.map((r) => ({ rawXml: r.rawXml })),
+		metadata: commute.metadata ? { ...commute.metadata } : undefined
+	};
+}
+
+/** The GPX the download button writes. */
+export function buildDownload(plan: DownloadPlan): Gpx {
+	if (plan.commuteOnly) {
+		if (!plan.commute?.tracks[0]) {
+			throw new Error('A commute track is required to save the commute by itself.');
+		}
+		return commuteRoundTrip(plan.commute, plan.name);
+	}
+	const config: RepeatConfig = {
+		mode: { type: 'count', n: plan.laps },
+		lapWaypoints: plan.markers,
+		nameOverride: plan.name
+	};
+	if (plan.commute) config.commute = plan.commute;
+	return repeat(plan.loop, config);
+}
+
+/** Max grade of the first track in the file that will be saved. */
+export function fileMaxGradientPct(gpx: Gpx): number {
+	return maxGradientPct(gpx.tracks[0]?.points ?? []);
+}
+
+function mirrorPoints(pts: TrackPoint[]): TrackPoint[] {
+	if (pts.length === 0) return [];
+	const reversed = pts.slice().reverse();
+	const out = pts.slice();
+	const start = samePoint(out[out.length - 1], reversed[0]) ? 1 : 0;
+	for (let i = start; i < reversed.length; i++) out.push(reversed[i]);
+	return out;
+}

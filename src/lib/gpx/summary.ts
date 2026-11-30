@@ -64,7 +64,7 @@ function summarizeTrack(
 		else lossMeters += -dEle;
 	}
 
-	const maxGradientPct = maxGradient(pts);
+	const grade = maxGradientPct(pts);
 
 	return {
 		name: track.name ?? '',
@@ -73,7 +73,7 @@ function summarizeTrack(
 		totalDistance: distanceInUnits(totalMeters, units),
 		elevationGain: elevationInUnits(gainMeters, units),
 		elevationLoss: elevationInUnits(lossMeters, units),
-		maxGradientPct
+		maxGradientPct: grade
 	};
 }
 
@@ -87,7 +87,8 @@ function detectLaps(pts: { lat: number; lon: number }[]): number {
 	return seams > 0 ? seams : 1;
 }
 
-function maxGradient(pts: { lat: number; lon: number; ele?: number }[]): number {
+/** Steepest absolute grade, in percent, across any window of at least 100 m. */
+export function maxGradientPct(pts: { lat: number; lon: number; ele?: number }[]): number {
 	let max = 0;
 	let i = 0;
 	while (i < pts.length - 1) {
