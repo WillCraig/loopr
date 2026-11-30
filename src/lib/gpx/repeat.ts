@@ -3,6 +3,11 @@ import { haversine, samePoint } from './geo';
 import type { Gpx, LapMode, RepeatConfig, Track, TrackPoint, Waypoint } from './types';
 import { MAX_LAPS } from './types';
 
+/** How far each later lap pin sits down the road from the previous one.
+ *  Far enough that a head unit keeping one waypoint per location can show
+ *  every lap, and close enough that the pins stay near the seam. */
+const LAP_PIN_STEP_M = 15;
+
 /**
  * Repeat every track in `gpx` according to `config`. Pure: returns a fresh
  * `Gpx`, never mutates the input.
@@ -27,17 +32,19 @@ export function repeat(gpx: Gpx, config: RepeatConfig): Gpx {
 		const points = commutePoints ? spliceCommute(lapPoints, commutePoints) : lapPoints;
 		const name = trackName(track, n, idx, config, multipleTracks);
 		newTracks.push({ name, points });
-		if (config.lapWaypoints && n > 1) {
-			const seam = track.points[0];
+		if (config.lapWaypoints && n >= 1) {
 			const prefix = multipleTracks ? `${name} ` : '';
-			for (let k = 2; k <= n; k++) {
+			for (let k = 1; k <= n; k++) {
+				// Lap 1 is the loop start (the commute join, not the driveway).
+				// Later laps step along the loop so they do not share a coordinate.
+				const at = pointAlong(track.points, (k - 1) * LAP_PIN_STEP_M);
 				const wpt: Waypoint = {
-					lat: seam.lat,
-					lon: seam.lon,
+					lat: at.lat,
+					lon: at.lon,
 					name: `${prefix}Lap ${k} start`,
 					type: 'Lap'
 				};
-				if (seam.ele !== undefined) wpt.ele = seam.ele;
+				if (at.ele !== undefined) wpt.ele = at.ele;
 				lapWaypoints.push(wpt);
 			}
 		}
@@ -102,6 +109,34 @@ function trackName(
 	}
 	const base = track.name && track.name.length > 0 ? track.name : 'Repeated route';
 	return `${base} x${n}`;
+}
+
+/** A point `meters` along the track. Zero stays on the first point exactly. */
+function pointAlong(points: TrackPoint[], meters: number): TrackPoint {
+	const first = points[0];
+	if (!first || meters <= 0) return first ? { ...first } : { lat: 0, lon: 0 };
+	let remaining = meters;
+	for (let i = 1; i < points.length; i++) {
+		const prev = points[i - 1];
+		const next = points[i];
+		const seg = haversine(prev.lat, prev.lon, next.lat, next.lon);
+		if (seg > 0 && remaining <= seg) {
+			const t = remaining / seg;
+			const point: TrackPoint = {
+				lat: prev.lat + (next.lat - prev.lat) * t,
+				lon: prev.lon + (next.lon - prev.lon) * t
+			};
+			if (prev.ele !== undefined && next.ele !== undefined) {
+				point.ele = prev.ele + (next.ele - prev.ele) * t;
+			} else if (prev.ele !== undefined) {
+				point.ele = prev.ele;
+			}
+			return point;
+		}
+		remaining -= seg;
+	}
+	const last = points[points.length - 1];
+	return { ...last };
 }
 
 function lapDistanceMeters(track: Track): number {
