@@ -1060,7 +1060,8 @@ input {
 	color: var(--ink-3);
 	margin: 0;
 }
-.jump-confirm {
+.jump-confirm,
+.reverse-loop {
 	margin-top: 18px;
 }
 
@@ -1091,7 +1092,7 @@ input {
 	letter-spacing: -0.01em;
 }
 
-.summary-oab-chip {
+.summary-chip {
 	display: inline-block;
 	vertical-align: 2px;
 	margin-left: 10px;

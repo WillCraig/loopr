@@ -9,6 +9,8 @@
 		laps: number;
 		/** True when each lap is an out-and-back (A-B-A) conversion. */
 		outAndBack?: boolean;
+		/** True when the chosen loop is ridden the other way around. */
+		reversed?: boolean;
 		lapDistanceMeters: number;
 		lapGainMeters: number;
 		lapLossMeters: number;
@@ -50,8 +52,11 @@
 		<div class="summary-label">Your ride</div>
 		<div class="summary-name" data-testid="summary-name">
 			{view.name}
+			{#if view.reversed}
+				<span class="summary-chip" data-testid="summary-reversed-chip">Reversed</span>
+			{/if}
 			{#if view.outAndBack}
-				<span class="summary-oab-chip" data-testid="summary-oab-chip">Out &amp; back</span>
+				<span class="summary-chip" data-testid="summary-oab-chip">Out &amp; back</span>
 			{/if}
 		</div>
 		{#if c}
@@ -82,7 +87,7 @@
 			</div>
 			<div class="stat">
 				<span class="stat-label">Elevation gain</span>
-				<span class="stat-value">
+				<span class="stat-value" data-testid="summary-gain">
 					{fmtElev(totalGainMeters, units)}
 					<span class="stat-unit">{elevUnit(units)}</span>
 				</span>
@@ -96,7 +101,7 @@
 			</div>
 			<div class="stat">
 				<span class="stat-label">Elevation loss</span>
-				<span class="stat-value">
+				<span class="stat-value" data-testid="summary-loss">
 					{fmtElev(totalLossMeters, units)}
 					<span class="stat-unit">{elevUnit(units)}</span>
 				</span>

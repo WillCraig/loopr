@@ -12,15 +12,24 @@ export type { GradeWindow } from './grade';
 export { buildPreview, findWindows, frameOf, splitLine } from './preview';
 export type { PreviewPin } from './preview';
 export { repeat } from './repeat';
+export { reverseLoop } from './reverse';
 export {
 	buildDownload,
 	commuteCoversTarget,
 	commuteRoundTrip,
+	downloadSuffix,
 	fileMaxGradientPct,
 	listTracks,
+	suggestedRideName,
 	withOnlyTrack
 } from './ride';
-export type { DownloadPlan, RideLengthMode, TrackListing } from './ride';
+export type {
+	DownloadPlan,
+	DownloadSuffixInput,
+	RideLengthMode,
+	RideNameInput,
+	TrackListing
+} from './ride';
 export { serializeGpx } from './serialize';
 export { computeSummary, maxGradientPct } from './summary';
 export * from './types';

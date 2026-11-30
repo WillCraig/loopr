@@ -9,6 +9,7 @@
 		commuteCoversTarget,
 		commuteJoin,
 		computeSummary,
+		downloadSuffix,
 		fileMaxGradientPct,
 		gpxIsPointToPoint,
 		isPointToPoint,
@@ -16,8 +17,10 @@
 		outAndBack,
 		parseGpx,
 		reverseCommute,
+		reverseLoop,
 		serializeGpx,
 		startEndGapMeters,
+		suggestedRideName,
 		withOnlyTrack
 	} from '$lib/gpx';
 	import type { Gpx, Units } from '$lib/gpx';
@@ -70,6 +73,7 @@
 	let commuteFlipped = $state(false);
 	let commuteGapConfirmed = $state(false);
 	let oneWayJumpConfirmed = $state(false);
+	let reversed = $state(false);
 
 	const activeCommute = $derived(commuteEnabled ? commuteParsed : null);
 	const trackIndex = $derived(
@@ -79,19 +83,22 @@
 	/** The one track the review, the lap target, and the download describe. */
 	const chosenGpx = $derived(parsed ? withOnlyTrack(parsed, trackIndex) : null);
 
-	// ── Out-and-back (A-B → A-B-A) ───────────────────────────────────────────
+	// ── Direction, then out-and-back (A-B → A-B-A) ──────────────────────────
 	let outAndBackOn = $state(false);
-	const isP2P = $derived(chosenGpx ? gpxIsPointToPoint(chosenGpx) : false);
+	/** The chosen track after reverse, before out-and-back. */
+	const directedGpx = $derived(chosenGpx && reversed ? reverseLoop(chosenGpx) : chosenGpx);
+	const isP2P = $derived(directedGpx ? gpxIsPointToPoint(directedGpx) : false);
 	const oabActive = $derived(isP2P && outAndBackOn);
 	const p2pGapMeters = $derived.by(() => {
-		if (!chosenGpx) return 0;
-		const t = chosenGpx.tracks.find(isPointToPoint);
+		if (!directedGpx) return 0;
+		const t = directedGpx.tracks.find(isPointToPoint);
 		return t ? startEndGapMeters(t) : 0;
 	});
-	/** What every downstream consumer (summary, laps, download) sees: the
-	 *  chosen track, mirrored into A-B-A when that track is point-to-point. */
+	/** What every downstream consumer (summary, laps, download, jump check)
+	 *  sees: the chosen track, reversed when asked, then mirrored into A-B-A
+	 *  when that directed track is point-to-point. */
 	const effectiveGpx = $derived(
-		chosenGpx && oabActive ? outAndBack(chosenGpx, { turnaround: addMarkers }) : chosenGpx
+		directedGpx && oabActive ? outAndBack(directedGpx, { turnaround: addMarkers }) : directedGpx
 	);
 
 	// ── Derived state ────────────────────────────────────────────────────────
@@ -216,17 +223,16 @@
 	);
 	const saveCommuteOnly = $derived(commuteOnly && coversTarget);
 
-	const defaultRidename = $derived.by(() => {
-		if (saveCommuteOnly) {
-			const commuteName = activeCommute?.tracks[0]?.name || 'Commute';
-			return `${commuteName} out & back`;
-		}
-		if (oabActive) {
-			const base = `${sourceTrackName} out & back`;
-			return effectiveLaps > 1 ? `${base} x${effectiveLaps}` : base;
-		}
-		return `${sourceTrackName} x${effectiveLaps}`;
-	});
+	const defaultRidename = $derived(
+		suggestedRideName({
+			trackName: sourceTrackName,
+			laps: effectiveLaps,
+			outAndBack: oabActive,
+			reversed,
+			commuteOnly: saveCommuteOnly,
+			commuteName: activeCommute?.tracks[0]?.name || 'Commute'
+		})
+	);
 	const ridename = $derived(customName.trim() || defaultRidename);
 
 	const plannedRide = $derived.by(() => {
@@ -250,6 +256,7 @@
 			name: ridename,
 			laps: saveCommuteOnly ? 0 : effectiveLaps,
 			outAndBack: saveCommuteOnly ? false : oabActive,
+			reversed: saveCommuteOnly ? false : reversed,
 			commuteOnly: saveCommuteOnly,
 			lapDistanceMeters: km.distancePerLap * 1000,
 			lapGainMeters: km.elevationGain,
@@ -385,6 +392,7 @@
 		parsed = result.gpx;
 		filename = result.name;
 		selectedTrackIndex = 0;
+		reversed = false;
 		oneWayJumpConfirmed = false;
 		applyOutAndBackDefaults(withOnlyTrack(result.gpx, 0));
 	}
@@ -407,6 +415,7 @@
 			parsed = parseGpx(sampleGpxText());
 			filename = SAMPLE_FILENAME;
 			selectedTrackIndex = 0;
+			reversed = false;
 			oneWayJumpConfirmed = false;
 			applyOutAndBackDefaults(withOnlyTrack(parsed, 0));
 		} catch (e) {
@@ -423,15 +432,33 @@
 		customName = '';
 		renameOpen = false;
 		outAndBackOn = false;
+		reversed = false;
 		selectedTrackIndex = 0;
 		oneWayJumpConfirmed = false;
 	}
 
 	function handleTrackSelect(index: number) {
 		selectedTrackIndex = index;
+		reversed = false;
 		oneWayJumpConfirmed = false;
 		if (!parsed) return;
 		applyOutAndBackDefaults(withOnlyTrack(parsed, index));
+	}
+
+	/** Reverse changes which point is the start of an open route, so a jump
+	 *  the rider already confirmed has to be checked again. A closed loop
+	 *  keeps its start, and the commute's own flip is left alone. */
+	function handleReverse(on: boolean) {
+		const current = chosenGpx;
+		const before = (reversed && current ? reverseLoop(current) : current)?.tracks[0]?.points[0];
+		reversed = on;
+		const after = (on && current ? reverseLoop(current) : current)?.tracks[0]?.points[0];
+		const startMoved = before?.lat !== after?.lat || before?.lon !== after?.lon;
+		oneWayJumpConfirmed = false;
+		if (startMoved) {
+			commuteFlipped = false;
+			commuteGapConfirmed = false;
+		}
 	}
 
 	async function handleCommuteFile(file: File) {
@@ -467,14 +494,14 @@
 			if (!repeated) return;
 			const xml = serializeGpx(repeated, pkgVersion);
 			const stem = filename.replace(/\.gpx$/i, '');
-			const lapsPart = saveCommuteOnly
-				? '-commute-only'
-				: oabActive
-					? effectiveLaps > 1
-						? `-out-and-back-x${effectiveLaps}`
-						: '-out-and-back'
-					: `-x${effectiveLaps}`;
-			const suffix = !saveCommuteOnly && activeCommute ? `${lapsPart}-with-commute` : lapsPart;
+			const suffix = downloadSuffix({
+				laps: effectiveLaps,
+				outAndBack: oabActive,
+				reversed,
+				namedByRider: customName.trim().length > 0,
+				commute: activeCommute !== null,
+				commuteOnly: saveCommuteOnly
+			});
 			const outName = `${safeFilename(`${stem}${suffix}`)}.gpx`;
 			const blob = new Blob([xml], { type: 'application/gpx+xml' });
 			const url = URL.createObjectURL(blob);
@@ -541,6 +568,24 @@
 					{units}
 					onSelect={handleTrackSelect}
 				/>
+			{/if}
+			{#if parsed}
+				<label class="check reverse-loop" data-testid="reverse-loop">
+					<input
+						type="checkbox"
+						checked={reversed}
+						data-testid="reverse-loop-check"
+						onchange={(e) => handleReverse((e.currentTarget as HTMLInputElement).checked)}
+					/>
+					<span class="box"></span>
+					<span class="check-body">
+						<span class="check-label">Ride the loop the other way</span>
+						<span class="check-help">
+							The other direction around this loop. Gain and loss swap. A commute keeps its own
+							direction.
+						</span>
+					</span>
+				</label>
 			{/if}
 			{#if parsed && isP2P}
 				<OutAndBackCallout
