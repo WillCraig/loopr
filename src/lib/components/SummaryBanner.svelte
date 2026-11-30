@@ -57,7 +57,12 @@
 		{#if c}
 			<div class="summary-commute" data-testid="summary-commute">
 				+ {fmtDistance(c.distanceMeters, units)}
-				{distUnit(units)} commute each way
+				{distUnit(units)} commute each way ·
+				<span data-testid="summary-commute-climb">
+					{fmtElev(c.gainMeters, units)}
+					{elevUnit(units)} up, {fmtElev(c.lossMeters, units)}
+					{elevUnit(units)} down
+				</span>
 			</div>
 		{/if}
 		<div class="summary-grid">

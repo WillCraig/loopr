@@ -87,12 +87,15 @@ function resolveLapCount(track: Track, mode: LapMode): number {
 	return n;
 }
 
+/** Repeat `points` `n` times. The first point of the next lap is dropped only
+ *  when it already coincides with the previous end, so a closed loop keeps a
+ *  single seam and an open route rejoins its real start. */
 function repeatPoints(points: Track['points'], n: number) {
 	if (n <= 1) return points.slice();
 	const out = points.slice();
-	const tail = points.slice(1);
 	for (let k = 2; k <= n; k++) {
-		out.push(...tail);
+		const start = out.length > 0 && samePoint(out[out.length - 1], points[0]) ? 1 : 0;
+		for (let i = start; i < points.length; i++) out.push(points[i]);
 	}
 	return out;
 }

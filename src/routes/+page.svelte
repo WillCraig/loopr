@@ -7,6 +7,7 @@
 		TooFewPointsError,
 		buildDownload,
 		commuteCoversTarget,
+		commuteJoin,
 		computeSummary,
 		fileMaxGradientPct,
 		gpxIsPointToPoint,
@@ -14,6 +15,7 @@
 		listTracks,
 		outAndBack,
 		parseGpx,
+		reverseCommute,
 		serializeGpx,
 		startEndGapMeters,
 		withOnlyTrack
@@ -22,6 +24,7 @@
 	import { distToMeters, elevToMeters, safeFilename } from '$lib/format';
 	import { SAMPLE_FILENAME, sampleGpxText } from '$lib/sample';
 
+	import CommuteJoinNotice from '$lib/components/CommuteJoin.svelte';
 	import DownloadButton from '$lib/components/DownloadButton.svelte';
 	import TrackPicker from '$lib/components/TrackPicker.svelte';
 	import DropZone from '$lib/components/DropZone.svelte';
@@ -63,6 +66,9 @@
 	/** True when the rider chose the commute by itself instead of keeping one lap. */
 	let commuteOnly = $state(false);
 	let selectedTrackIndex = $state(0);
+	let commuteFlipped = $state(false);
+	let commuteGapConfirmed = $state(false);
+	let oneWayJumpConfirmed = $state(false);
 
 	const activeCommute = $derived(commuteEnabled ? commuteParsed : null);
 	const trackIndex = $derived(
@@ -179,6 +185,19 @@
 		commuteEnabled && commuteLoaded ? commuteLoaded.distanceMeters : null
 	);
 
+	const rawJoin = $derived.by(() => {
+		const loop = effectiveGpx?.tracks[0];
+		const commute = activeCommute?.tracks[0];
+		if (!loop || !commute) return null;
+		return commuteJoin(loop, commute);
+	});
+	const commuteForRide = $derived(
+		activeCommute && rawJoin?.kind === 'flip' && commuteFlipped
+			? reverseCommute(activeCommute)
+			: activeCommute
+	);
+	const needsOneWayConfirm = $derived(isP2P && !outAndBackOn && effectiveLaps > 1);
+
 	const coversTarget = $derived(
 		commuteCoversTarget({
 			mode,
@@ -216,14 +235,14 @@
 			laps: Math.min(effectiveLaps, 100),
 			name: ridename,
 			markers: false,
-			commute: activeCommute,
+			commute: commuteForRide,
 			commuteOnly: saveCommuteOnly
 		});
 	});
 
 	const summaryView: SummaryView | null = $derived.by(() => {
 		if (!effectiveGpx || !trackSummary || !plannedRide) return null;
-		const summary = computeSummary(effectiveGpx, 'km', activeCommute ?? undefined);
+		const summary = computeSummary(effectiveGpx, 'km', commuteForRide ?? undefined);
 		const km = summary.tracks[0];
 		if (!km) return null;
 		return {
@@ -259,6 +278,12 @@
 			downloadEnabled = false;
 			disabledReason =
 				'This loop has no recorded elevation data. Switch to laps or distance, or use a route that includes elevation.';
+		} else if (!saveCommuteOnly && rawJoin?.kind === 'gap' && !commuteGapConfirmed) {
+			downloadEnabled = false;
+			disabledReason = 'Confirm the jump between the commute and the loop.';
+		} else if (!saveCommuteOnly && needsOneWayConfirm && !oneWayJumpConfirmed) {
+			downloadEnabled = false;
+			disabledReason = 'Confirm the jump from the end of the route back to the start.';
 		} else {
 			downloadEnabled = true;
 			disabledReason = '';
@@ -339,6 +364,7 @@
 		parsed = result.gpx;
 		filename = result.name;
 		selectedTrackIndex = 0;
+		oneWayJumpConfirmed = false;
 		applyOutAndBackDefaults(withOnlyTrack(result.gpx, 0));
 	}
 
@@ -360,6 +386,7 @@
 			parsed = parseGpx(sampleGpxText());
 			filename = SAMPLE_FILENAME;
 			selectedTrackIndex = 0;
+			oneWayJumpConfirmed = false;
 			applyOutAndBackDefaults(withOnlyTrack(parsed, 0));
 		} catch (e) {
 			error = errorFor(e, SAMPLE_FILENAME);
@@ -376,10 +403,12 @@
 		renameOpen = false;
 		outAndBackOn = false;
 		selectedTrackIndex = 0;
+		oneWayJumpConfirmed = false;
 	}
 
 	function handleTrackSelect(index: number) {
 		selectedTrackIndex = index;
+		oneWayJumpConfirmed = false;
 		if (!parsed) return;
 		applyOutAndBackDefaults(withOnlyTrack(parsed, index));
 	}
@@ -389,6 +418,8 @@
 		commuteLoading = true;
 		commuteParsed = null;
 		commuteFilename = '';
+		commuteFlipped = false;
+		commuteGapConfirmed = false;
 		const result = await parseOne(file);
 		commuteLoading = false;
 		if ('error' in result) {
@@ -403,6 +434,8 @@
 		commuteParsed = null;
 		commuteFilename = '';
 		commuteError = null;
+		commuteFlipped = false;
+		commuteGapConfirmed = false;
 	}
 
 	// ── Download ────────────────────────────────────────────────────────────
@@ -414,7 +447,7 @@
 				laps: effectiveLaps,
 				name: ridename,
 				markers: addMarkers,
-				commute: activeCommute,
+				commute: commuteForRide,
 				commuteOnly: saveCommuteOnly
 			});
 			const xml = serializeGpx(repeated, pkgVersion);
@@ -503,6 +536,23 @@
 					onToggle={(v) => (outAndBackOn = v)}
 				/>
 			{/if}
+			{#if needsOneWayConfirm}
+				<label class="check jump-confirm" data-testid="one-way-confirm">
+					<input
+						type="checkbox"
+						checked={oneWayJumpConfirmed}
+						data-testid="one-way-confirm-check"
+						onchange={(e) => (oneWayJumpConfirmed = (e.currentTarget as HTMLInputElement).checked)}
+					/>
+					<span class="box"></span>
+					<span class="check-body">
+						<span class="check-label">Include the jump back to the start</span>
+						<span class="check-help">
+							More than one lap of a one-way route leaves the end and rejoins the original start.
+						</span>
+					</span>
+				</label>
+			{/if}
 		</section>
 
 		<section class="section container">
@@ -561,6 +611,16 @@
 								Save the commute by itself
 							</label>
 						</fieldset>
+					{/if}
+					{#if rawJoin && rawJoin.kind !== 'meets'}
+						<CommuteJoinNotice
+							join={rawJoin}
+							{units}
+							flipped={commuteFlipped}
+							confirmed={commuteGapConfirmed}
+							onFlip={(v) => (commuteFlipped = v)}
+							onConfirm={(v) => (commuteGapConfirmed = v)}
+						/>
 					{/if}
 				{/if}
 			</div>
