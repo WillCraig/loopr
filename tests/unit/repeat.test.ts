@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseGpx, repeat, LapCapExceededError } from '$lib/gpx';
+import { parseGpx, repeat, outAndBack, LapCapExceededError } from '$lib/gpx';
 import { fixture } from './fixtures';
 
 describe('repeat', () => {
@@ -87,7 +87,7 @@ describe('repeat', () => {
 		const gpx = parseGpx(fixture('simple_loop'));
 		const result = repeat(gpx, { mode: { type: 'count', n: 4 }, lapWaypoints: true });
 		const names = result.waypoints.map((w) => w.name);
-		expect(names).toEqual(['Lap 2 start', 'Lap 3 start', 'Lap 4 start']);
+		expect(names).toEqual(['Lap 1 start', 'Lap 2 start', 'Lap 3 start', 'Lap 4 start']);
 	});
 
 	it('adds lap waypoints with correct names (multi-track)', () => {
@@ -103,19 +103,48 @@ describe('repeat', () => {
 		const gpx = parseGpx(xml);
 		const result = repeat(gpx, { mode: { type: 'count', n: 2 }, lapWaypoints: true });
 		const names = result.waypoints.map((w) => w.name);
+		expect(names).toContain('A x2 Lap 1 start');
 		expect(names).toContain('A x2 Lap 2 start');
+		expect(names).toContain('B x2 Lap 1 start');
 		expect(names).toContain('B x2 Lap 2 start');
 	});
 
-	it('lap waypoint coordinates match seam point', () => {
+	it('places one lap pin per lap, stepped along the loop from the seam', () => {
 		const gpx = parseGpx(fixture('simple_loop'));
 		const seam = gpx.tracks[0].points[0];
 		const result = repeat(gpx, { mode: { type: 'count', n: 3 }, lapWaypoints: true });
-		for (const wpt of result.waypoints.filter((w) => w.type === 'Lap')) {
-			expect(wpt.lat).toBe(seam.lat);
-			expect(wpt.lon).toBe(seam.lon);
-			expect(wpt.ele).toBe(seam.ele);
+		const pins = result.waypoints.filter((w) => w.type === 'Lap');
+		expect(pins.map((w) => w.name)).toEqual(['Lap 1 start', 'Lap 2 start', 'Lap 3 start']);
+		expect(pins[0].lat).toBe(seam.lat);
+		expect(pins[0].lon).toBe(seam.lon);
+		expect(pins[0].ele).toBe(seam.ele);
+
+		const coords = pins.map((w) => `${w.lat},${w.lon}`);
+		expect(new Set(coords).size).toBe(3);
+		// The first segment of the fixture runs due north, so later pins stay on
+		// that line and move a short way from the seam.
+		for (const pin of pins.slice(1)) {
+			expect(pin.lon).toBeCloseTo(seam.lon, 6);
+			expect(pin.lat).toBeGreaterThan(seam.lat);
+			expect(pin.lat).toBeLessThan(gpx.tracks[0].points[1].lat);
 		}
+		expect(pins[2].lat).toBeGreaterThan(pins[1].lat!);
+	});
+
+	it('keeps a single Turnaround on a one-lap out-and-back', () => {
+		const gpx = parseGpx(fixture('point_to_point'));
+		const mirrored = outAndBack(gpx, { turnaround: true });
+		const result = repeat(mirrored, { mode: { type: 'count', n: 1 }, lapWaypoints: true });
+		expect(result.waypoints.filter((w) => w.name === 'Turnaround')).toHaveLength(1);
+		expect(result.waypoints.filter((w) => w.name === 'Lap 1 start')).toHaveLength(1);
+	});
+
+	it('copies waypoints that were already in the file', () => {
+		const gpx = parseGpx(fixture('with_route'));
+		const result = repeat(gpx, { mode: { type: 'count', n: 2 }, lapWaypoints: true });
+		const trailhead = result.waypoints.find((w) => w.name === 'Trailhead');
+		expect(trailhead?.lat).toBe(gpx.waypoints[0].lat);
+		expect(result.waypoints.filter((w) => w.name === 'Lap 1 start')).toHaveLength(1);
 	});
 
 	it('minDistance mode: computes ceil(target / lapDistance)', () => {
@@ -185,21 +214,23 @@ describe('repeat', () => {
 			expect(result.tracks[0].points).toHaveLength(17);
 		});
 
-		it('lap waypoints still anchor on the loop seam, not the commute', () => {
+		it('puts lap 1 on the loop join, not back at the driveway', () => {
 			const gpx = parseGpx(fixture('simple_loop'));
 			const commute = parseGpx(fixture('commute_segment'));
 			const seam = gpx.tracks[0].points[0];
+			const driveway = commute.tracks[0].points[0];
 			const result = repeat(gpx, {
 				mode: { type: 'count', n: 3 },
 				lapWaypoints: true,
 				commute
 			});
 			const lapWpts = result.waypoints.filter((w) => w.type === 'Lap');
-			expect(lapWpts).toHaveLength(2); // laps 2 and 3
-			for (const w of lapWpts) {
-				expect(w.lat).toBe(seam.lat);
-				expect(w.lon).toBe(seam.lon);
-			}
+			expect(lapWpts.map((w) => w.name)).toEqual(['Lap 1 start', 'Lap 2 start', 'Lap 3 start']);
+			expect(lapWpts[0].lat).toBe(seam.lat);
+			expect(lapWpts[0].lon).toBe(seam.lon);
+			expect(lapWpts[0].lat).not.toBe(driveway.lat);
+			const coords = new Set(lapWpts.map((w) => `${w.lat},${w.lon}`));
+			expect(coords.size).toBe(3);
 		});
 
 		it('non-coincident seam concatenates without dropping a point', () => {
