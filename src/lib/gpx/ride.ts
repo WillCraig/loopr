@@ -116,6 +116,51 @@ export function fileMaxGradientPct(gpx: Gpx): number {
 	return maxGradientPct(gpx.tracks[0]?.points ?? []);
 }
 
+export interface RideNameInput {
+	trackName: string;
+	laps: number;
+	outAndBack: boolean;
+	reversed: boolean;
+	commuteOnly: boolean;
+	commuteName: string;
+}
+
+/** The name shown until the rider types their own. */
+export function suggestedRideName(input: RideNameInput): string {
+	if (input.commuteOnly) {
+		const commuteName = input.commuteName.length > 0 ? input.commuteName : 'Commute';
+		return `${commuteName} out & back`;
+	}
+	const stem = input.reversed ? `${input.trackName} reversed` : input.trackName;
+	if (input.outAndBack) {
+		const base = `${stem} out & back`;
+		return input.laps > 1 ? `${base} x${input.laps}` : base;
+	}
+	return `${stem} x${input.laps}`;
+}
+
+export interface DownloadSuffixInput {
+	laps: number;
+	outAndBack: boolean;
+	reversed: boolean;
+	/** True once the rider has typed a ride name. The file stem then stays plain. */
+	namedByRider: boolean;
+	commute: boolean;
+	commuteOnly: boolean;
+}
+
+/** Stem suffix for the downloaded file, before `.gpx`. */
+export function downloadSuffix(input: DownloadSuffixInput): string {
+	if (input.commuteOnly) return '-commute-only';
+	const reversed = input.reversed && !input.namedByRider ? '-reversed' : '';
+	const lapsPart = input.outAndBack
+		? input.laps > 1
+			? `-out-and-back-x${input.laps}`
+			: '-out-and-back'
+		: `-x${input.laps}`;
+	return input.commute ? `${reversed}${lapsPart}-with-commute` : `${reversed}${lapsPart}`;
+}
+
 function mirrorPoints(pts: TrackPoint[]): TrackPoint[] {
 	if (pts.length === 0) return [];
 	const reversed = pts.slice().reverse();
