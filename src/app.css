@@ -1060,6 +1060,9 @@ input {
 	color: var(--ink-3);
 	margin: 0;
 }
+.jump-confirm {
+	margin-top: 18px;
+}
 
 /* ── Summary Banner (no card!) ──────────────────────────────────────── */
 

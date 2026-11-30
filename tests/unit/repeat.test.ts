@@ -15,6 +15,16 @@ describe('repeat', () => {
 		expect(result.tracks[0].points).toHaveLength(2 * 4 + 1); // 9
 	});
 
+	it('rejoins an open repeat at the original first point', () => {
+		const gpx = parseGpx(fixture('point_to_point'));
+		const src = gpx.tracks[0].points;
+		const result = repeat(gpx, { mode: { type: 'count', n: 2 }, lapWaypoints: false });
+		const out = result.tracks[0].points;
+		expect(out).toHaveLength(src.length * 2);
+		expect(out[src.length - 1]).toEqual(src[src.length - 1]);
+		expect(out[src.length]).toEqual(src[0]);
+	});
+
 	it('n=3 dedupes two seams', () => {
 		const gpx = parseGpx(fixture('simple_loop')); // m=4
 		const result = repeat(gpx, { mode: { type: 'count', n: 3 }, lapWaypoints: false });

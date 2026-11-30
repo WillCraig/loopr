@@ -3,6 +3,8 @@
  * internal modules are private.
  */
 
+export { commuteJoin, endpointsMeet, reverseCommute } from './join';
+export type { CommuteJoin } from './join';
 export { parseGpx } from './parser';
 export { gpxIsPointToPoint, isPointToPoint, outAndBack, startEndGapMeters } from './outandback';
 export { repeat } from './repeat';
