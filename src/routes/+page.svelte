@@ -35,6 +35,7 @@
 	import type { Mode } from '$lib/components/LapConfig.svelte';
 	import PrivacyCallout from '$lib/components/PrivacyCallout.svelte';
 	import SiteFooter from '$lib/components/SiteFooter.svelte';
+	import RoutePreview from '$lib/components/RoutePreview.svelte';
 	import SummaryBanner from '$lib/components/SummaryBanner.svelte';
 	import type { SummaryView } from '$lib/components/SummaryBanner.svelte';
 	import UnitsToggle from '$lib/components/UnitsToggle.svelte';
@@ -265,6 +266,26 @@
 		};
 	});
 
+	function downloadRide(): Gpx | null {
+		if (!effectiveGpx) return null;
+		return buildDownload({
+			loop: effectiveGpx,
+			laps: effectiveLaps,
+			name: ridename,
+			markers: addMarkers,
+			commute: commuteForRide,
+			commuteOnly: saveCommuteOnly
+		});
+	}
+
+	const previewRide = $derived.by(() => {
+		try {
+			return downloadRide();
+		} catch {
+			return null;
+		}
+	});
+
 	let downloadEnabled = $state(false);
 	let disabledReason = $state('Drop a route above to enable download.');
 	$effect(() => {
@@ -442,14 +463,8 @@
 	function handleDownload() {
 		if (!effectiveGpx || !downloadEnabled) return;
 		try {
-			const repeated = buildDownload({
-				loop: effectiveGpx,
-				laps: effectiveLaps,
-				name: ridename,
-				markers: addMarkers,
-				commute: commuteForRide,
-				commuteOnly: saveCommuteOnly
-			});
+			const repeated = downloadRide();
+			if (!repeated) return;
 			const xml = serializeGpx(repeated, pkgVersion);
 			const stem = filename.replace(/\.gpx$/i, '');
 			const lapsPart = saveCommuteOnly
@@ -666,6 +681,15 @@
 				<h2 class="section-title">What you'll actually ride.</h2>
 			</div>
 			<SummaryBanner view={summaryView} {units} />
+			{#if previewRide && effectiveGpx}
+				<RoutePreview
+					ride={previewRide}
+					loops={saveCommuteOnly
+						? previewRide.tracks.map((track) => track.points)
+						: effectiveGpx.tracks.map((track) => track.points)}
+					commute={saveCommuteOnly ? null : (commuteForRide?.tracks[0]?.points ?? null)}
+				/>
+			{/if}
 		</section>
 
 		<section class="section container">

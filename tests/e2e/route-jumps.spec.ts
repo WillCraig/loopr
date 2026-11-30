@@ -85,9 +85,14 @@ test('a backwards commute can be flipped, swapping climb out and back', async ({
 	const climb = page.getByTestId('summary-commute-climb');
 	const climbText = async () => (await climb.textContent())?.replace(/\s+/g, ' ').trim();
 	await expect.poll(climbText).toBe('0 ft up, 16 ft down');
+	const rideOut = page.getByTestId('preview-out');
+	await expect(rideOut).toBeVisible();
+	const outBeforeFlip = await rideOut.getAttribute('d');
 
 	await page.getByTestId('commute-flip').click();
 	await expect.poll(climbText).toBe('16 ft up, 0 ft down');
+	await expect(rideOut).toBeVisible();
+	await expect.poll(async () => rideOut.getAttribute('d')).not.toBe(outBeforeFlip);
 
 	const downloadPromise = page.waitForEvent('download');
 	await page.getByTestId('download-button').click();

@@ -1,9 +1,9 @@
 import { haversine } from './geo';
+import { steepestWindow } from './grade';
 import type { CommuteSummary, Gpx, Summary, TrackSummary, Units } from './types';
 
 const M_PER_MI = 1609.344;
 const M_PER_FT = 0.3048;
-const GRADIENT_WINDOW_M = 100;
 
 /**
  * Compute a {@link Summary} of `gpx` in the requested display units.
@@ -89,23 +89,7 @@ function detectLaps(pts: { lat: number; lon: number }[]): number {
 
 /** Steepest absolute grade, in percent, across any window of at least 100 m. */
 export function maxGradientPct(pts: { lat: number; lon: number; ele?: number }[]): number {
-	let max = 0;
-	let i = 0;
-	while (i < pts.length - 1) {
-		let dist = 0;
-		let j = i + 1;
-		while (j < pts.length && dist < GRADIENT_WINDOW_M) {
-			dist += haversine(pts[j - 1].lat, pts[j - 1].lon, pts[j].lat, pts[j].lon);
-			j++;
-		}
-		if (dist >= GRADIENT_WINDOW_M) {
-			const dEle = (pts[j - 1].ele ?? 0) - (pts[i].ele ?? 0);
-			const grade = Math.abs(dEle / dist) * 100;
-			if (grade > max) max = grade;
-		}
-		i++;
-	}
-	return max;
+	return steepestWindow(pts)?.gradePct ?? 0;
 }
 
 function distanceInUnits(meters: number, units: Units): number {

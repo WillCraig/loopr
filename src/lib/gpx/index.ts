@@ -7,6 +7,10 @@ export { commuteJoin, endpointsMeet, reverseCommute } from './join';
 export type { CommuteJoin } from './join';
 export { parseGpx } from './parser';
 export { gpxIsPointToPoint, isPointToPoint, outAndBack, startEndGapMeters } from './outandback';
+export { steepestWindow } from './grade';
+export type { GradeWindow } from './grade';
+export { buildPreview, findWindows, frameOf, splitLine } from './preview';
+export type { PreviewPin } from './preview';
 export { repeat } from './repeat';
 export {
 	buildDownload,
