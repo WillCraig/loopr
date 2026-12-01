@@ -101,14 +101,21 @@ test('unknown paths get the branded 404 page', async ({ request }) => {
 	expect(body).toContain('/loopr/');
 });
 
-test('privacy page covers in-browser GPX processing and GoatCounter', async ({ request }) => {
+test('privacy page matches a build with no analytics provider', async ({ request }) => {
 	const response = await request.get('/loopr/privacy');
 	expect(response.status()).toBe(200);
 	const body = await response.text();
 	expect(body).toContain('Processed only in your browser.');
+	expect(body).toContain('read, repeated, and turned into a download');
+	expect(body).toContain('Closing or reloading the tab clears it.');
+	expect(body).not.toContain('uses GoatCounter');
+	expect(body).not.toContain('does not store IP addresses');
 	expect(body).toContain('GoatCounter');
-	expect(body).toContain('no cookies');
-	expect(body).toContain('does not store IP addresses');
+	expect(body).toContain('Plausible');
+	expect(body).toContain('Cloudflare Web Analytics');
+	expect(body).toContain('only when one valid provider is selected');
+	expect(body).toContain('none is selected, the counter stays off');
+	expect(body).toContain('does not run on localhost');
 	expect(body).toContain(`<link rel="canonical" href="${root}privacy"/>`);
 
 	const sitemap = await request.get('/loopr/sitemap.xml');
