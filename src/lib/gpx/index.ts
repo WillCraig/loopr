@@ -13,6 +13,7 @@ export { buildPreview, findWindows, frameOf, splitLine } from './preview';
 export type { PreviewPin } from './preview';
 export { repeat } from './repeat';
 export { reverseLoop } from './reverse';
+export { simplifyTrack } from './simplify';
 export {
 	buildDownload,
 	commuteCoversTarget,

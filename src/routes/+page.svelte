@@ -20,6 +20,7 @@
 		reverseLoop,
 		ridePointCounts,
 		serializeGpx,
+		simplifyTrack,
 		startEndGapMeters,
 		suggestedRideName,
 		withOnlyTrack
@@ -85,6 +86,8 @@
 	let commuteGapConfirmed = $state(false);
 	let oneWayJumpConfirmed = $state(false);
 	let reversed = $state(false);
+	/** Point count the chosen track is thinned toward. Null keeps every point. */
+	let pointTarget = $state<number | null>(null);
 
 	const activeCommute = $derived(commuteEnabled ? commuteParsed : null);
 	const trackIndex = $derived(
@@ -94,10 +97,38 @@
 	/** The one track the review, the lap target, and the download describe. */
 	const chosenGpx = $derived(parsed ? withOnlyTrack(parsed, trackIndex) : null);
 
-	// ── Direction, then out-and-back (A-B → A-B-A) ──────────────────────────
+	// ── Thin, then direction, then out-and-back (A-B → A-B-A) ───────────────
 	let outAndBackOn = $state(false);
-	/** The chosen track after reverse, before out-and-back. */
-	const directedGpx = $derived(chosenGpx && reversed ? reverseLoop(chosenGpx) : chosenGpx);
+	const sourcePointCount = $derived(chosenGpx?.tracks[0]?.points.length ?? 0);
+	/** The chosen track after an optional simplify, before reverse. */
+	const thinned = $derived.by(() => {
+		const track = chosenGpx?.tracks[0];
+		if (!chosenGpx || !track || pointTarget === null || !(pointTarget < track.points.length)) {
+			return { gpx: chosenGpx, toleranceMeters: 0 };
+		}
+		const result = simplifyTrack(track.points, pointTarget);
+		return {
+			gpx: {
+				...chosenGpx,
+				tracks: [{ name: track.name, points: result.points }]
+			},
+			toleranceMeters: result.toleranceMeters
+		};
+	});
+	const simplifyActive = $derived(thinned.gpx !== chosenGpx);
+	/** The chosen track after simplify and reverse, before out-and-back. */
+	const directedGpx = $derived.by(() => {
+		const base = thinned.gpx;
+		if (!base) return null;
+		return reversed ? reverseLoop(base) : base;
+	});
+	/** The same direction and shape as the ride, before points were removed. */
+	const originalLine = $derived.by(() => {
+		if (!simplifyActive || !chosenGpx) return null;
+		const directed = reversed ? reverseLoop(chosenGpx) : chosenGpx;
+		const shaped = oabActive ? outAndBack(directed, { turnaround: false }) : directed;
+		return shaped.tracks[0]?.points ?? null;
+	});
 	const isP2P = $derived(directedGpx ? gpxIsPointToPoint(directedGpx) : false);
 	const oabActive = $derived(isP2P && outAndBackOn);
 	const p2pGapMeters = $derived.by(() => {
@@ -278,6 +309,10 @@
 	const pointBudgetError = $derived(
 		!overCap && askedCounts ? describePointBudget(askedCounts) : null
 	);
+	const showSimplify = $derived(
+		sourcePointCount > 2 &&
+			(simplifyActive || (askedCounts !== null && exceedsPointBudget(askedCounts)))
+	);
 
 	const plannedRide = $derived.by(() => {
 		const plan = planFor(Math.min(effectiveLaps, 100));
@@ -429,6 +464,7 @@
 		filename = result.name;
 		selectedTrackIndex = 0;
 		reversed = false;
+		pointTarget = null;
 		oneWayJumpConfirmed = false;
 		applyOutAndBackDefaults(withOnlyTrack(result.gpx, 0));
 	}
@@ -452,6 +488,7 @@
 			filename = SAMPLE_FILENAME;
 			selectedTrackIndex = 0;
 			reversed = false;
+			pointTarget = null;
 			oneWayJumpConfirmed = false;
 			applyOutAndBackDefaults(withOnlyTrack(parsed, 0));
 		} catch (e) {
@@ -469,6 +506,7 @@
 		renameOpen = false;
 		outAndBackOn = false;
 		reversed = false;
+		pointTarget = null;
 		selectedTrackIndex = 0;
 		oneWayJumpConfirmed = false;
 	}
@@ -476,9 +514,25 @@
 	function handleTrackSelect(index: number) {
 		selectedTrackIndex = index;
 		reversed = false;
+		pointTarget = null;
 		oneWayJumpConfirmed = false;
 		if (!parsed) return;
 		applyOutAndBackDefaults(withOnlyTrack(parsed, index));
+	}
+
+	function onPointTarget(event: Event) {
+		const raw = Number.parseInt((event.currentTarget as HTMLInputElement).value, 10);
+		if (!Number.isFinite(raw) || raw >= sourcePointCount) pointTarget = null;
+		else pointTarget = Math.max(2, raw);
+	}
+
+	function toleranceText(meters: number): string {
+		if (meters < 0.5) return 'Removed points sat on the new line.';
+		const amount =
+			units === 'mi'
+				? `${Math.round(meters / 0.3048).toLocaleString('en-US')} ft`
+				: `${Math.round(meters).toLocaleString('en-US')} m`;
+		return `A removed point sat at most ${amount} from the new line.`;
 	}
 
 	/** Reverse changes which point is the start of an open route, so a jump
@@ -766,6 +820,34 @@
 				<h2 class="section-title">What you'll actually ride.</h2>
 			</div>
 			<SummaryBanner view={summaryView} {units} />
+			{#if showSimplify}
+				<div class="simplify" data-testid="simplify">
+					<label for="point-target">Point target</label>
+					<div class="simplify-row">
+						<input
+							id="point-target"
+							type="number"
+							min="2"
+							max={sourcePointCount}
+							step="1"
+							inputmode="numeric"
+							value={pointTarget ?? sourcePointCount}
+							data-testid="point-target"
+							oninput={onPointTarget}
+						/>
+						<span>of {sourcePointCount.toLocaleString('en-US')}</span>
+					</div>
+					<p class="simplify-help">
+						Thins the chosen track before it is repeated. The download stays blocked until the ride
+						is under 50,000 points.
+					</p>
+					{#if simplifyActive}
+						<p class="simplify-help" data-testid="simplify-tolerance">
+							{toleranceText(thinned.toleranceMeters)}
+						</p>
+					{/if}
+				</div>
+			{/if}
 			{#if previewRide && effectiveGpx}
 				<RoutePreview
 					ride={previewRide}
@@ -773,6 +855,7 @@
 						? previewRide.tracks.map((track) => track.points)
 						: effectiveGpx.tracks.map((track) => track.points)}
 					commute={saveCommuteOnly ? null : (commuteForRide?.tracks[0]?.points ?? null)}
+					original={originalLine}
 				/>
 			{/if}
 		</section>
