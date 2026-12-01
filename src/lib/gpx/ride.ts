@@ -169,3 +169,50 @@ function mirrorPoints(pts: TrackPoint[]): TrackPoint[] {
 	for (let i = start; i < reversed.length; i++) out.push(reversed[i]);
 	return out;
 }
+
+export interface RidePointCounts {
+	sourcePoints: number;
+	outputPoints: number;
+}
+
+/**
+ * Point counts for the track `buildDownload` would write. This follows the
+ * same seam rules as repeat and the commute splice, and it does not allocate
+ * the stitched line. Callers refuse an over-budget ride instead of trimming it.
+ */
+export function ridePointCounts(plan: DownloadPlan): RidePointCounts {
+	if (plan.commuteOnly) {
+		const points = plan.commute?.tracks[0]?.points ?? [];
+		return { sourcePoints: points.length, outputPoints: mirroredPointCount(points) };
+	}
+	const points = plan.loop.tracks[0]?.points ?? [];
+	const commute = plan.commute?.tracks[0]?.points ?? [];
+	const laps = Math.max(1, Math.trunc(plan.laps));
+	const repeated = repeatedPointCount(points, laps);
+	return {
+		sourcePoints: points.length,
+		outputPoints: commute.length > 0 ? splicedPointCount(points, repeated, commute) : repeated
+	};
+}
+
+function repeatedPointCount(points: TrackPoint[], laps: number): number {
+	if (points.length === 0 || laps <= 1) return points.length;
+	const seam = samePoint(points[points.length - 1], points[0]);
+	const extra = seam ? points.length - 1 : points.length;
+	return points.length + (laps - 1) * extra;
+}
+
+function splicedPointCount(loop: TrackPoint[], lapCount: number, commute: TrackPoint[]): number {
+	if (commute.length === 0 || loop.length === 0) return lapCount;
+	const commuteEnd = commute[commute.length - 1];
+	const dropStart = samePoint(commuteEnd, loop[0]);
+	const dropReturn = samePoint(loop[loop.length - 1], commuteEnd);
+	const lapAdded = dropStart ? lapCount - 1 : lapCount;
+	const returnAdded = dropReturn ? commute.length - 1 : commute.length;
+	return commute.length + lapAdded + returnAdded;
+}
+
+function mirroredPointCount(points: TrackPoint[]): number {
+	if (points.length === 0) return 0;
+	return points.length * 2 - 1;
+}
