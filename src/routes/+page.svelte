@@ -14,11 +14,13 @@
 		gpxIsPointToPoint,
 		isPointToPoint,
 		listTracks,
+		loopIsClosed,
 		outAndBack,
 		parseGpx,
 		reverseCommute,
 		reverseLoop,
 		ridePointCounts,
+		rotateLoop,
 		serializeGpx,
 		startEndGapMeters,
 		suggestedRideName,
@@ -85,6 +87,8 @@
 	let commuteGapConfirmed = $state(false);
 	let oneWayJumpConfirmed = $state(false);
 	let reversed = $state(false);
+	/** Meters along the loaded loop, measured from the file's first point. */
+	let startMeters = $state(0);
 
 	const activeCommute = $derived(commuteEnabled ? commuteParsed : null);
 	const trackIndex = $derived(
@@ -94,10 +98,15 @@
 	/** The one track the review, the lap target, and the download describe. */
 	const chosenGpx = $derived(parsed ? withOnlyTrack(parsed, trackIndex) : null);
 
-	// ── Direction, then out-and-back (A-B → A-B-A) ──────────────────────────
+	// ── Start, then direction, then out-and-back (A-B → A-B-A) ──────────────
 	let outAndBackOn = $state(false);
-	/** The chosen track after reverse, before out-and-back. */
-	const directedGpx = $derived(chosenGpx && reversed ? reverseLoop(chosenGpx) : chosenGpx);
+	const closedLoop = $derived(loopIsClosed(chosenGpx?.tracks[0]?.points ?? []));
+	/** The chosen track with the seam moved, then reversed. Reverse keeps the new start. */
+	const directedGpx = $derived.by(() => {
+		if (!chosenGpx) return null;
+		const shifted = closedLoop && startMeters > 0 ? rotateLoop(chosenGpx, startMeters) : chosenGpx;
+		return reversed ? reverseLoop(shifted) : shifted;
+	});
 	const isP2P = $derived(directedGpx ? gpxIsPointToPoint(directedGpx) : false);
 	const oabActive = $derived(isP2P && outAndBackOn);
 	const p2pGapMeters = $derived.by(() => {
@@ -429,6 +438,7 @@
 		filename = result.name;
 		selectedTrackIndex = 0;
 		reversed = false;
+		startMeters = 0;
 		oneWayJumpConfirmed = false;
 		applyOutAndBackDefaults(withOnlyTrack(result.gpx, 0));
 	}
@@ -452,6 +462,7 @@
 			filename = SAMPLE_FILENAME;
 			selectedTrackIndex = 0;
 			reversed = false;
+			startMeters = 0;
 			oneWayJumpConfirmed = false;
 			applyOutAndBackDefaults(withOnlyTrack(parsed, 0));
 		} catch (e) {
@@ -469,6 +480,7 @@
 		renameOpen = false;
 		outAndBackOn = false;
 		reversed = false;
+		startMeters = 0;
 		selectedTrackIndex = 0;
 		oneWayJumpConfirmed = false;
 	}
@@ -476,9 +488,25 @@
 	function handleTrackSelect(index: number) {
 		selectedTrackIndex = index;
 		reversed = false;
+		startMeters = 0;
 		oneWayJumpConfirmed = false;
 		if (!parsed) return;
 		applyOutAndBackDefaults(withOnlyTrack(parsed, index));
+	}
+
+	function setStartMeters(meters: number) {
+		const length = lapDistanceMeters ?? 0;
+		let next = meters;
+		if (length > 0) {
+			next = ((meters % length) + length) % length;
+			if (next <= 0.05 || length - next <= 0.05) next = 0;
+		} else if (!(next > 0)) {
+			next = 0;
+		}
+		if (next === startMeters) return;
+		startMeters = next;
+		commuteFlipped = false;
+		commuteGapConfirmed = false;
 	}
 
 	/** Reverse changes which point is the start of an open route, so a jump
@@ -773,6 +801,14 @@
 						? previewRide.tracks.map((track) => track.points)
 						: effectiveGpx.tracks.map((track) => track.points)}
 					commute={saveCommuteOnly ? null : (commuteForRide?.tracks[0]?.points ?? null)}
+					start={closedLoop && !saveCommuteOnly && chosenGpx
+						? {
+								points: chosenGpx.tracks[0]?.points ?? [],
+								meters: startMeters,
+								units,
+								onMeters: setStartMeters
+							}
+						: null}
 				/>
 			{/if}
 		</section>
