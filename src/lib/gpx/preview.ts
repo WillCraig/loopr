@@ -32,6 +32,8 @@ export interface PreviewModel {
 	pointCount: number;
 	width: number;
 	height: number;
+	/** Projection used to draw `tracks`, so a pointer on the map can be matched to the line. */
+	frame: Frame;
 	tracks: PreviewTrack[];
 	pins: PreviewPin[];
 	/** The chosen track before it was thinned. Empty when the rider has not simplified. */
@@ -173,6 +175,7 @@ export function buildPreview(
 		pointCount,
 		width: frame.width,
 		height: frame.height,
+		frame,
 		tracks,
 		pins: pinsOf(ride.waypoints, frame),
 		original: originalLine,

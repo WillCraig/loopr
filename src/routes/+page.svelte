@@ -14,11 +14,13 @@
 		gpxIsPointToPoint,
 		isPointToPoint,
 		listTracks,
+		loopIsClosed,
 		outAndBack,
 		parseGpx,
 		reverseCommute,
 		reverseLoop,
 		ridePointCounts,
+		rotateLoop,
 		serializeGpx,
 		simplifyTrack,
 		startEndGapMeters,
@@ -89,6 +91,8 @@
 	let reversed = $state(false);
 	/** Point count the chosen track is thinned toward. Null keeps every point. */
 	let pointTarget = $state<number | null>(null);
+	/** Meters along the thinned loop, measured from its first point. */
+	let startMeters = $state(0);
 
 	const activeCommute = $derived(commuteEnabled ? commuteParsed : null);
 	const trackIndex = $derived(
@@ -98,10 +102,10 @@
 	/** The one track the review, the lap target, and the download describe. */
 	const chosenGpx = $derived(parsed ? withOnlyTrack(parsed, trackIndex) : null);
 
-	// ── Thin, then direction, then out-and-back (A-B → A-B-A) ───────────────
+	// ── Thin, then start, then direction, then out-and-back ─────────────────
 	let outAndBackOn = $state(false);
 	const sourcePointCount = $derived(chosenGpx?.tracks[0]?.points.length ?? 0);
-	/** The chosen track after an optional simplify, before reverse. */
+	/** The chosen track after an optional simplify, before the start moves. */
 	const thinned = $derived.by(() => {
 		const track = chosenGpx?.tracks[0];
 		if (!chosenGpx || !track || pointTarget === null || !(pointTarget < track.points.length)) {
@@ -117,16 +121,19 @@
 		};
 	});
 	const simplifyActive = $derived(thinned.gpx !== chosenGpx);
-	/** The chosen track after simplify and reverse, before out-and-back. */
+	const closedLoop = $derived(loopIsClosed(thinned.gpx?.tracks[0]?.points ?? []));
+	/** Thinned, seam moved, then reversed. Reverse keeps the new start. */
 	const directedGpx = $derived.by(() => {
 		const base = thinned.gpx;
 		if (!base) return null;
-		return reversed ? reverseLoop(base) : base;
+		const shifted = closedLoop && startMeters > 0 ? rotateLoop(base, startMeters) : base;
+		return reversed ? reverseLoop(shifted) : shifted;
 	});
 	/** The same direction and shape as the ride, before points were removed. */
 	const originalLine = $derived.by(() => {
 		if (!simplifyActive || !chosenGpx) return null;
-		const directed = reversed ? reverseLoop(chosenGpx) : chosenGpx;
+		const shifted = closedLoop && startMeters > 0 ? rotateLoop(chosenGpx, startMeters) : chosenGpx;
+		const directed = reversed ? reverseLoop(shifted) : shifted;
 		const shaped = oabActive ? outAndBack(directed, { turnaround: false }) : directed;
 		return shaped.tracks[0]?.points ?? null;
 	});
@@ -501,6 +508,7 @@
 		selectedTrackIndex = 0;
 		reversed = false;
 		pointTarget = null;
+		startMeters = 0;
 		oneWayJumpConfirmed = false;
 		applyOutAndBackDefaults(withOnlyTrack(result.gpx, 0));
 	}
@@ -525,6 +533,7 @@
 			selectedTrackIndex = 0;
 			reversed = false;
 			pointTarget = null;
+			startMeters = 0;
 			oneWayJumpConfirmed = false;
 			applyOutAndBackDefaults(withOnlyTrack(parsed, 0));
 		} catch (e) {
@@ -543,6 +552,7 @@
 		outAndBackOn = false;
 		reversed = false;
 		pointTarget = null;
+		startMeters = 0;
 		selectedTrackIndex = 0;
 		oneWayJumpConfirmed = false;
 	}
@@ -551,6 +561,7 @@
 		selectedTrackIndex = index;
 		reversed = false;
 		pointTarget = null;
+		startMeters = 0;
 		oneWayJumpConfirmed = false;
 		if (!parsed) return;
 		applyOutAndBackDefaults(withOnlyTrack(parsed, index));
@@ -569,6 +580,21 @@
 				? `${Math.round(meters / 0.3048).toLocaleString('en-US')} ft`
 				: `${Math.round(meters).toLocaleString('en-US')} m`;
 		return `A removed point sat at most ${amount} from the new line.`;
+	}
+
+	function setStartMeters(meters: number) {
+		const length = lapDistanceMeters ?? 0;
+		let next = meters;
+		if (length > 0) {
+			next = ((meters % length) + length) % length;
+			if (next <= 0.05 || length - next <= 0.05) next = 0;
+		} else if (!(next > 0)) {
+			next = 0;
+		}
+		if (next === startMeters) return;
+		startMeters = next;
+		commuteFlipped = false;
+		commuteGapConfirmed = false;
 	}
 
 	/** Reverse changes which point is the start of an open route, so a jump
@@ -897,6 +923,14 @@
 						: effectiveGpx.tracks.map((track) => track.points)}
 					commute={saveCommuteOnly ? null : (commuteForRide?.tracks[0]?.points ?? null)}
 					original={originalLine}
+					start={closedLoop && !saveCommuteOnly && thinned.gpx
+						? {
+								points: thinned.gpx.tracks[0]?.points ?? [],
+								meters: startMeters,
+								units,
+								onMeters: setStartMeters
+							}
+						: null}
 				/>
 			{/if}
 		</section>
