@@ -258,6 +258,63 @@ export function resolveAnalytics(env: AnalyticsEnv): Analytics | null {
 	return { provider: 'cloudflare', token };
 }
 
+export interface PrivacyAnalyticsCopy {
+	description: string;
+	paragraphs: string[];
+}
+
+const LOCALHOST_NOTE = 'The snippet does not run on localhost or a .local host.';
+
+/**
+ * Privacy-page copy for the same analytics selection the snippet uses.
+ * A build with no provider names every provider the code knows. A build
+ * with one provider names that provider only.
+ */
+export function privacyAnalyticsCopy(analytics: Analytics | null): PrivacyAnalyticsCopy {
+	if (!analytics) {
+		return {
+			description: 'How loopr handles your GPX files. This build does not include a visit counter.',
+			paragraphs: [
+				'This build does not include a visit counter. A counter is included only when one valid provider is selected. loopr knows three cookieless providers: GoatCounter, Plausible, and Cloudflare Web Analytics. If two providers are configured and none is selected, the counter stays off. An empty configuration stays off.',
+				LOCALHOST_NOTE
+			]
+		};
+	}
+	switch (analytics.provider) {
+		case 'goatcounter':
+			return {
+				description:
+					'How loopr handles your GPX files. This build counts visits with GoatCounter and does not use cookies.',
+				paragraphs: [
+					'This build counts visits with GoatCounter, a cookieless analytics service. It records only aggregate counts: the page, referrer, browser, country, and screen size. GoatCounter sets no cookies and does not store IP addresses.',
+					LOCALHOST_NOTE
+				]
+			};
+		case 'plausible':
+			return {
+				description:
+					'How loopr handles your GPX files. This build counts visits with Plausible and does not use cookies.',
+				paragraphs: [
+					'This build counts visits with Plausible, a cookieless page counter. Plausible sets no cookies.',
+					LOCALHOST_NOTE
+				]
+			};
+		case 'cloudflare':
+			return {
+				description:
+					'How loopr handles your GPX files. This build counts visits with Cloudflare Web Analytics and does not use cookies.',
+				paragraphs: [
+					'This build counts visits with Cloudflare Web Analytics, a cookieless page counter. It sets no cookies.',
+					LOCALHOST_NOTE
+				]
+			};
+		default: {
+			const exhaustive: never = analytics;
+			return exhaustive;
+		}
+	}
+}
+
 const LOCAL_SKIP = `!['localhost', '127.0.0.1', '[::1]', ''].includes(location.hostname) && !location.hostname.endsWith('.local')`;
 
 /** HTML for the chosen analytics snippet. Empty when analytics is off. Skips local hosts. */

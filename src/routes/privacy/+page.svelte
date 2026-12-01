@@ -1,18 +1,17 @@
 <script lang="ts">
 	import { base, resolve } from '$app/paths';
-	import { currentHead } from '$lib/public-config';
+	import { currentAnalytics, currentHead } from '$lib/public-config';
+	import { privacyAnalyticsCopy } from '$lib/site';
 	import SiteFooter from '$lib/components/SiteFooter.svelte';
 	import Wordmark from '$lib/components/Wordmark.svelte';
 
 	const privacyUrl = `${currentHead(base).root}privacy`;
+	const analyticsCopy = privacyAnalyticsCopy(currentAnalytics());
 </script>
 
 <svelte:head>
 	<title>Privacy — loopr</title>
-	<meta
-		name="description"
-		content="How loopr handles your GPX files and what its cookieless GoatCounter analytics record."
-	/>
+	<meta name="description" content={analyticsCopy.description} />
 	<link rel="canonical" href={privacyUrl} />
 </svelte:head>
 
@@ -51,20 +50,15 @@
 				<h2 class="section-title">Aggregate page counts, no cookies.</h2>
 			</div>
 			<div class="section-body">
-				<p>
-					loopr uses <a href="https://www.goatcounter.com" rel="noreferrer noopener">GoatCounter</a
-					>, a privacy-friendly analytics service, to count visits. It records only aggregate
-					counts: the page, referrer, browser, country, and screen size. GoatCounter sets no cookies
-					and does not store IP addresses. loopr runs no other analytics, advertising, or tracking
-					scripts.
-				</p>
-				<p>Analytics is not loaded on localhost or other local development hosts.</p>
+				{#each analyticsCopy.paragraphs as paragraph (paragraph)}
+					<p>{paragraph}</p>
+				{/each}
 			</div>
 		</section>
 
 		<section class="section container">
 			<div class="section-body section-foot">
-				<p class="updated">Last updated 13 November 2026.</p>
+				<p class="updated">Last updated 1 December 2026.</p>
 				<a class="btn-primary" href={resolve('/')}>Back to loopr</a>
 			</div>
 		</section>

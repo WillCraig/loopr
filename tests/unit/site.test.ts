@@ -3,6 +3,7 @@ import {
 	SITE_DESCRIPTION,
 	analyticsSnippet,
 	humansTxt,
+	privacyAnalyticsCopy,
 	pageHead,
 	publicSiteOrigin,
 	resolveAnalytics,
@@ -89,6 +90,39 @@ test('analytics snippets only render a configured provider', () => {
 	expect(analyticsSnippet(resolveAnalytics({ cloudflareToken: 'abcdef1234567890' }))).toContain(
 		'cloudflareinsights.com/beacon.min.js'
 	);
+});
+
+test('privacy copy follows the analytics selection', () => {
+	const none = privacyAnalyticsCopy(null);
+	expect(none.description).not.toContain('GoatCounter');
+	expect(none.paragraphs.join(' ')).toContain('GoatCounter');
+	expect(none.paragraphs.join(' ')).toContain('Plausible');
+	expect(none.paragraphs.join(' ')).toContain('Cloudflare Web Analytics');
+	expect(none.paragraphs.join(' ')).toContain('only when one valid provider is selected');
+	expect(none.paragraphs.join(' ')).toContain('none is selected, the counter stays off');
+	expect(none.paragraphs.join(' ')).toContain('does not run on localhost');
+	expect(none.paragraphs.join(' ')).not.toContain('uses GoatCounter');
+
+	const goat = privacyAnalyticsCopy(
+		resolveAnalytics({ goatcounter: 'https://stats.example.com/count' })
+	);
+	expect(goat.paragraphs.join(' ')).toContain('GoatCounter');
+	expect(goat.paragraphs.join(' ')).not.toContain('Plausible');
+	expect(goat.paragraphs.join(' ')).not.toContain('Cloudflare');
+
+	const plausible = privacyAnalyticsCopy(
+		resolveAnalytics({ plausibleDomain: 'willcraig.github.io' })
+	);
+	expect(plausible.paragraphs.join(' ')).toContain('Plausible');
+	expect(plausible.paragraphs.join(' ')).not.toContain('GoatCounter');
+	expect(plausible.paragraphs.join(' ')).not.toContain('Cloudflare');
+
+	const cloudflare = privacyAnalyticsCopy(
+		resolveAnalytics({ cloudflareToken: 'abcdef1234567890' })
+	);
+	expect(cloudflare.paragraphs.join(' ')).toContain('Cloudflare Web Analytics');
+	expect(cloudflare.paragraphs.join(' ')).not.toContain('GoatCounter');
+	expect(cloudflare.paragraphs.join(' ')).not.toContain('Plausible');
 });
 
 test('ambiguous analytics config does not guess', () => {
