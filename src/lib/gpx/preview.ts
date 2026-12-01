@@ -36,7 +36,7 @@ export interface PreviewModel {
 	frame: Frame;
 	tracks: PreviewTrack[];
 	pins: PreviewPin[];
-	/** Null when the file has no elevation. Otherwise one profile of the same points. */
+	/** Null when the file has no elevation. A point with no elevation breaks the line. */
 	profile: { line: string; steep: string[] } | null;
 }
 
@@ -226,9 +226,9 @@ function profileOf(
 	let minEle = Infinity;
 	let maxEle = -Infinity;
 	for (const p of points) {
-		const ele = p.ele ?? 0;
-		minEle = Math.min(minEle, ele);
-		maxEle = Math.max(maxEle, ele);
+		if (p.ele === undefined) continue;
+		minEle = Math.min(minEle, p.ele);
+		maxEle = Math.max(maxEle, p.ele);
 	}
 	const span = maxEle - minEle || 1;
 
@@ -275,11 +275,18 @@ function profilePath(
 	yOf: (ele: number) => number
 ): string {
 	if (points.length < 2) return '';
-	return points
-		.map((p, i) => {
-			const x = xOf(dist[i] ?? 0);
-			const y = yOf(p.ele ?? 0);
-			return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`;
-		})
-		.join(' ');
+	let drawing = false;
+	const parts: string[] = [];
+	for (let i = 0; i < points.length; i++) {
+		const ele = points[i]?.ele;
+		if (ele === undefined) {
+			drawing = false;
+			continue;
+		}
+		const x = xOf(dist[i] ?? 0);
+		const y = yOf(ele);
+		parts.push(`${drawing ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`);
+		drawing = true;
+	}
+	return parts.join(' ');
 }

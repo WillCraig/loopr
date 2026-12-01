@@ -1047,7 +1047,8 @@ input {
 	color: var(--ink-3);
 }
 
-.commute-choice {
+.commute-choice,
+.climb-basis {
 	border: 0;
 	margin: 0;
 	padding: 0;
@@ -1055,17 +1056,27 @@ input {
 	flex-direction: column;
 	gap: 8px;
 }
-.commute-choice legend {
+.climb-basis {
+	margin-bottom: 20px;
+}
+.commute-choice legend,
+.climb-basis legend {
 	font-size: 15px;
 	font-weight: 500;
 	padding: 0;
 	margin-bottom: 4px;
 }
 
-.commute-hint {
+.commute-hint,
+.climb-note,
+.summary-note {
 	font-size: 13px;
 	color: var(--ink-3);
 	margin: 0;
+}
+.climb-note,
+.summary-note {
+	margin-top: 10px;
 }
 .jump-confirm,
 .reverse-loop {

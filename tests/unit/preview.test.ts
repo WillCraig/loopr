@@ -105,6 +105,18 @@ describe('preview', () => {
 		expect(preview.tracks[0].home.length).toBeGreaterThan(0);
 	});
 
+	it('breaks the elevation profile across a gap instead of dropping to sea level', () => {
+		const points: TrackPoint[] = [
+			{ lat: 0, lon: 0, ele: 100 },
+			{ lat: 0.001, lon: 0 },
+			{ lat: 0.002, lon: 0, ele: 110 }
+		];
+		const ride: Gpx = { tracks: [{ name: 'Gap', points }], waypoints: [], routes: [] };
+		const preview = buildPreview(ride, [points], null);
+		const line = preview.profile?.line ?? '';
+		expect(line.match(/M/g)?.length).toBe(2);
+	});
+
 	it('says a file with no elevation has no profile', () => {
 		const points: TrackPoint[] = [
 			{ lat: 41.15, lon: -81.36 },
