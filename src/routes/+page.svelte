@@ -46,7 +46,7 @@
 	// import HowToUse from '$lib/components/HowToUse.svelte'; // re-add when the commented-out section below is restored
 	import LapConfig from '$lib/components/LapConfig.svelte';
 	import OutAndBackCallout from '$lib/components/OutAndBackCallout.svelte';
-	import type { Mode } from '$lib/components/LapConfig.svelte';
+	import type { ClimbBasis, Mode } from '$lib/components/LapConfig.svelte';
 	import PrivacyCallout from '$lib/components/PrivacyCallout.svelte';
 	import SiteFooter from '$lib/components/SiteFooter.svelte';
 	import RoutePreview from '$lib/components/RoutePreview.svelte';
@@ -73,6 +73,7 @@
 	let minElevationMeters = $state(DEFAULT_CLIMBING_METERS);
 	let climbingEdited = $state(false);
 	let minElevInclCommute = $state(false);
+	let climbBasis = $state<ClimbBasis>('raw');
 
 	let commuteEnabled = $state(false);
 	let commuteParsed = $state<Gpx | null>(null);
@@ -155,13 +156,21 @@
 		return s.distancePerLap * 1000;
 	});
 
-	const lapGainMeters = $derived.by(() => {
+	const loopClimb = $derived.by(() => {
 		if (!effectiveGpx) return null;
 		const s = computeSummary(effectiveGpx, 'km').tracks[0];
 		if (!s) return null;
 		// elevationGain in 'km' units is meters (identity branch of elevationInUnits)
-		return s.elevationGain;
+		return {
+			raw: s.elevationGain,
+			smoothed: s.smoothedElevationGain,
+			unknownMeters: s.unknownDistance * 1000
+		};
 	});
+
+	const lapGainMeters = $derived(
+		loopClimb ? chosenClimb(loopClimb.raw, loopClimb.smoothed, climbBasis) : null
+	);
 
 	const climbing = $derived(
 		effectiveClimbingTarget({
@@ -172,13 +181,34 @@
 	);
 	const climbingNote = $derived(climbingAdjustmentNote(climbing, units));
 
-	const commuteGainRoundTripMeters = $derived.by(() => {
+	const commuteClimb = $derived.by(() => {
 		if (!commuteEnabled || !commuteParsed) return null;
 		const s = computeSummary(commuteParsed, 'km').tracks[0];
 		if (!s) return null;
 		// Round trip: climbing out (gain) + climbing back (loss reversed to gain)
-		return s.elevationGain + s.elevationLoss;
+		return {
+			raw: s.elevationGain + s.elevationLoss,
+			smoothed: s.smoothedElevationGain + s.smoothedElevationLoss,
+			unknownMeters: s.unknownDistance * 1000
+		};
 	});
+
+	const commuteGainRoundTripMeters = $derived(
+		commuteClimb ? chosenClimb(commuteClimb.raw, commuteClimb.smoothed, climbBasis) : null
+	);
+
+	function chosenClimb(raw: number, smoothed: number, basis: ClimbBasis): number {
+		switch (basis) {
+			case 'raw':
+				return raw;
+			case 'smoothed':
+				return smoothed;
+			default: {
+				const exhaustive: never = basis;
+				return exhaustive;
+			}
+		}
+	}
 
 	const computedLaps = $derived.by(() => {
 		if (mode === 'distance') {
@@ -334,13 +364,15 @@
 			lapDistanceMeters: km.distancePerLap * 1000,
 			lapGainMeters: km.elevationGain,
 			lapLossMeters: km.elevationLoss,
+			unknownMeters: km.unknownDistance * 1000,
 			maxGradientPct: plannedRide ? fileMaxGradientPct(plannedRide) : trackSummary.maxGradientPct,
 			gradeIncludesCommute: plannedRide ? activeCommute !== null : false,
 			commute: summary.commute
 				? {
 						distanceMeters: summary.commute.distance * 1000,
 						gainMeters: summary.commute.elevationGain,
-						lossMeters: summary.commute.elevationLoss
+						lossMeters: summary.commute.elevationLoss,
+						unknownMeters: summary.commute.unknownDistance * 1000
 					}
 				: undefined
 		};
@@ -370,10 +402,14 @@
 		} else if (overCap) {
 			downloadEnabled = false;
 			disabledReason = 'Too many laps. Lower the target or pick a longer loop.';
-		} else if (mode === 'elevation' && !saveCommuteOnly && (!lapGainMeters || lapGainMeters <= 0)) {
+		} else if (mode === 'elevation' && !saveCommuteOnly && loopClimb && loopClimb.raw <= 0) {
 			downloadEnabled = false;
 			disabledReason =
 				'This loop has no recorded elevation data. Switch to laps or distance, or use a route that includes elevation.';
+		} else if (mode === 'elevation' && !saveCommuteOnly && (!lapGainMeters || lapGainMeters <= 0)) {
+			downloadEnabled = false;
+			disabledReason =
+				'Smoothed gain over 100 m windows is 0 on this loop. Use the raw sum, or switch to laps or distance.';
 		} else if (!saveCommuteOnly && rawJoin?.kind === 'gap' && !commuteGapConfirmed) {
 			downloadEnabled = false;
 			disabledReason = 'Confirm the jump between the commute and the loop.';
@@ -793,6 +829,10 @@
 				minElevationMeters={climbing.meters}
 				{minElevInclCommute}
 				{lapGainMeters}
+				rawGainMeters={loopClimb?.raw ?? null}
+				smoothedGainMeters={loopClimb?.smoothed ?? null}
+				unknownMeters={loopClimb?.unknownMeters ?? null}
+				{climbBasis}
 				commuteGainMeters={commuteGainRoundTripMeters}
 				{climbingNote}
 				{addMarkers}
@@ -808,6 +848,7 @@
 					minElevationMeters = v;
 				}}
 				onMinElevInclCommute={(v) => (minElevInclCommute = v)}
+				onClimbBasis={(basis) => (climbBasis = basis)}
 				onAddMarkers={(v) => (addMarkers = v)}
 				onCustomName={(v) => (customName = v)}
 				onRenameOpen={(v) => (renameOpen = v)}

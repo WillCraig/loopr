@@ -5,8 +5,9 @@
  * forward — anything time-related is stripped during parsing.
  */
 
-/** A single trackpoint. `ele` is meters; missing elevation is treated as 0 in
- *  calculations but kept as `undefined` here so serializers can omit it. */
+/** A single trackpoint. `ele` is meters. A missing elevation stays `undefined`
+ *  so serializers can omit it and so gain, loss, and grade can skip that step
+ *  instead of reading it as sea level. */
 export interface TrackPoint {
 	lat: number;
 	lon: number;
@@ -67,9 +68,14 @@ export interface TrackSummary {
 	/** In the units chosen by the caller. */
 	distancePerLap: number;
 	totalDistance: number;
-	/** ft for `mi`, m for `km`. */
+	/** ft for `mi`, m for `km`. Raw sum of known upward steps. */
 	elevationGain: number;
 	elevationLoss: number;
+	/** Same units as {@link elevationGain}. Net rise across 100 m windows. */
+	smoothedElevationGain: number;
+	smoothedElevationLoss: number;
+	/** Same units as {@link totalDistance}. Steps with no elevation. */
+	unknownDistance: number;
 	maxGradientPct: number;
 }
 
@@ -86,6 +92,11 @@ export interface CommuteSummary {
 	distance: number;
 	elevationGain: number;
 	elevationLoss: number;
+	/** Same units as {@link elevationGain}. */
+	smoothedElevationGain: number;
+	smoothedElevationLoss: number;
+	/** Same units as {@link distance}. */
+	unknownDistance: number;
 }
 
 /** Hard cap on how many laps loopr will emit. Mirrors the UI's input range and

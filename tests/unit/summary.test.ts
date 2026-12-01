@@ -4,6 +4,23 @@ import { fixture } from './fixtures';
 
 const M_PER_MI = 1609.344;
 const M_PER_FT = 0.3048;
+const EARTH_RADIUS_M = 6371008.8;
+
+/** A point `meters` due north of the equator. Omit `ele` to leave elevation out. */
+function at(meters: number, ele?: number): { lat: number; lon: number; ele?: number } {
+	const lat = (meters / EARTH_RADIUS_M) * (180 / Math.PI);
+	return ele === undefined ? { lat, lon: 0 } : { lat, lon: 0, ele };
+}
+
+function trackOf(points: { lat: number; lon: number; ele?: number }[]): string {
+	const trkpts = points
+		.map((p) => {
+			const ele = p.ele === undefined ? '' : `<ele>${p.ele}</ele>`;
+			return `<trkpt lat="${p.lat}" lon="${p.lon}">${ele}</trkpt>`;
+		})
+		.join('');
+	return `<?xml version="1.0"?><gpx version="1.1" creator="x" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>${trkpts}</trkseg></trk></gpx>`;
+}
 
 describe('summary', () => {
 	it('total distance matches haversine sum', () => {
@@ -78,6 +95,68 @@ describe('summary', () => {
 		expect(summary.tracks[0].elevationGain).toBe(0);
 		expect(summary.tracks[0].elevationLoss).toBe(0);
 		expect(summary.tracks[0].totalDistance).toBeGreaterThan(0);
+	});
+
+	it('does not book the jump across a gap in elevation as climbing', () => {
+		// 100 m at 100 m, a point with no <ele>, then 250 m. The old sum read the
+		// gap as 0 and booked 250 m of climb on the way back up.
+		const gpx = parseGpx(trackOf([at(0, 100), at(120), at(240, 250)]));
+		const summary = computeSummary(gpx, 'km').tracks[0];
+		expect(summary.elevationGain).toBe(0);
+		expect(summary.elevationLoss).toBe(0);
+		expect(summary.unknownDistance).toBeCloseTo(0.24, 5);
+		expect(summary.smoothedElevationGain).toBe(0);
+		expect(summary.maxGradientPct).toBe(0);
+	});
+
+	it('keeps the known climb on either side of a gap and ignores the gap', () => {
+		const gpx = parseGpx(trackOf([at(0, 100), at(120, 130), at(240), at(360, 500)]));
+		const summary = computeSummary(gpx, 'km').tracks[0];
+		expect(summary.elevationGain).toBeCloseTo(30, 5);
+		expect(summary.elevationLoss).toBe(0);
+		expect(summary.unknownDistance).toBeCloseTo(0.24, 5);
+		expect(summary.smoothedElevationGain).toBeCloseTo(30, 5);
+		// 30 m over the one known 120 m step. The gap is not a grade.
+		expect(summary.maxGradientPct).toBeCloseTo(25, 0);
+	});
+
+	it('smooths gain over non-overlapping 100 m windows and keeps the raw sum', () => {
+		// 25 m steps: 0, 8, 1, 9, 2. Raw climb is 16 m. One 100 m window nets +2.
+		const gpx = parseGpx(
+			trackOf([at(0, 0), at(25, 8), at(50, 1), at(75, 9), at(100, 2), at(150, 20)])
+		);
+		const summary = computeSummary(gpx, 'km').tracks[0];
+		expect(summary.elevationGain).toBeCloseTo(16 + 18, 5);
+		expect(summary.elevationLoss).toBeCloseTo(7 + 7, 5);
+		// Window 0→100 m is +2. The next window starts at 100 m and is only 50 m, so it is dropped.
+		expect(summary.smoothedElevationGain).toBeCloseTo(2, 5);
+		expect(summary.smoothedElevationLoss).toBe(0);
+		expect(summary.unknownDistance).toBe(0);
+	});
+
+	it('treats an elevation of 0 as a real sample', () => {
+		const gpx = parseGpx(trackOf([at(0, 0), at(100, 20)]));
+		const summary = computeSummary(gpx, 'km').tracks[0];
+		expect(summary.elevationGain).toBeCloseTo(20, 5);
+		expect(summary.unknownDistance).toBe(0);
+		expect(summary.smoothedElevationGain).toBeCloseTo(20, 5);
+	});
+
+	it('converts smoothed gain and the unknown distance with the display units', () => {
+		const gpx = parseGpx(trackOf([at(0, 0), at(100, 30), at(200)]));
+		const summary = computeSummary(gpx, 'mi').tracks[0];
+		expect(summary.smoothedElevationGain).toBeCloseTo(30 / M_PER_FT, 2);
+		expect(summary.unknownDistance).toBeCloseTo(100 / M_PER_MI, 4);
+	});
+
+	it('excludes a commute gap from gain and still reports the known climb', () => {
+		const loop = parseGpx(fixture('simple_loop'));
+		const commute = parseGpx(trackOf([at(0, 10), at(100), at(200, 40)]));
+		const summary = computeSummary(loop, 'km', commute);
+		expect(summary.commute?.elevationGain).toBe(0);
+		expect(summary.commute?.elevationLoss).toBe(0);
+		expect(summary.commute?.unknownDistance).toBeCloseTo(0.2, 5);
+		expect(summary.commute?.smoothedElevationGain).toBe(0);
 	});
 
 	it('distance per lap = total / laps', () => {

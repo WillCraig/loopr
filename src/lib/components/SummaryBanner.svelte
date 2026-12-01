@@ -14,6 +14,8 @@
 		lapDistanceMeters: number;
 		lapGainMeters: number;
 		lapLossMeters: number;
+		/** Length of each lap with no elevation sample. */
+		unknownMeters: number;
 		maxGradientPct: number;
 		/** The saved file is the commute out and back, with no loop laps. */
 		commuteOnly?: boolean;
@@ -23,6 +25,7 @@
 			distanceMeters: number;
 			gainMeters: number;
 			lossMeters: number;
+			unknownMeters: number;
 		};
 	}
 
@@ -136,5 +139,17 @@
 				</span>
 			</div>
 		</div>
+		{#if !view.commuteOnly && view.unknownMeters > 0}
+			<p class="summary-note" data-testid="summary-unknown-elevation">
+				{fmtDistance(view.unknownMeters, units)}
+				{distUnit(units)} of each lap had no elevation.
+			</p>
+		{/if}
+		{#if c && c.unknownMeters > 0}
+			<p class="summary-note" data-testid="summary-commute-unknown-elevation">
+				{fmtDistance(c.unknownMeters, units)}
+				{distUnit(units)} of the commute had no elevation.
+			</p>
+		{/if}
 	</div>
 {/if}

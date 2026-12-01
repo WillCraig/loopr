@@ -10,11 +10,19 @@ export interface GradeWindow {
 	gradePct: number;
 }
 
+function windowHasElevation(pts: { ele?: number }[], start: number, end: number): boolean {
+	for (let k = start; k <= end; k++) {
+		if (pts[k]?.ele === undefined) return false;
+	}
+	return true;
+}
+
 /**
  * Steepest absolute grade, in percent, across any span of at least
  * {@link GRADE_WINDOW_M}. The window slides one point at a time and the first
  * span to reach the maximum wins. A line too short to fill the window returns
- * null, which callers show as 0%.
+ * null, which callers show as 0%. A span that touches a point with no
+ * elevation is skipped: the missing sample is not read as sea level.
  */
 export function steepestWindow(
 	pts: { lat: number; lon: number; ele?: number }[]
@@ -28,11 +36,18 @@ export function steepestWindow(
 			dist += haversine(pts[j - 1].lat, pts[j - 1].lon, pts[j].lat, pts[j].lon);
 			j++;
 		}
-		if (dist >= GRADE_WINDOW_M) {
-			const dEle = (pts[j - 1].ele ?? 0) - (pts[i].ele ?? 0);
-			const gradePct = Math.abs(dEle / dist) * 100;
+		const end = j - 1;
+		const startEle = pts[i]?.ele;
+		const endEle = pts[end]?.ele;
+		if (
+			dist >= GRADE_WINDOW_M &&
+			startEle !== undefined &&
+			endEle !== undefined &&
+			windowHasElevation(pts, i, end)
+		) {
+			const gradePct = Math.abs((endEle - startEle) / dist) * 100;
 			if (!best || gradePct > best.gradePct) {
-				best = { start: i, end: j - 1, gradePct };
+				best = { start: i, end, gradePct };
 			}
 		}
 		i++;
