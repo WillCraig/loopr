@@ -32,6 +32,8 @@ export interface PreviewModel {
 	pointCount: number;
 	width: number;
 	height: number;
+	/** Projection used to draw `tracks`, so a pointer on the map can be matched to the line. */
+	frame: Frame;
 	tracks: PreviewTrack[];
 	pins: PreviewPin[];
 	/** Null when the file has no elevation. A point with no elevation breaks the line. */
@@ -166,6 +168,7 @@ export function buildPreview(
 		pointCount,
 		width: frame.width,
 		height: frame.height,
+		frame,
 		tracks,
 		pins: pinsOf(ride.waypoints, frame),
 		profile: profileOf(profileTracks, profileSteep)
