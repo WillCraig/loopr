@@ -275,4 +275,122 @@ test('elevation mode shows live climbing and Everest hint', async ({ page }) => 
 	await expect(hint).toBeVisible();
 	await expect(hint).toContainText(/laps/i);
 	await expect(hint).toContainText(/Everest/i);
+	await expect(page.getByTestId('min-elevation-input')).toHaveValue('3281');
+});
+
+test('a unit round-trip keeps the distance and climbing targets', async ({ page }) => {
+	await page.goto('/loopr/');
+	await page.locator('[data-testid="file-input"]').setInputFiles({
+		name: 'simple_loop.gpx',
+		mimeType: 'application/gpx+xml',
+		buffer: gpxBuffer('simple_loop')
+	});
+	await page.getByRole('radio', { name: 'Minimum distance' }).click();
+	const distance = page.getByTestId('min-distance-input');
+	const hint = page.getByTestId('distance-hint');
+	await expect(distance).toHaveValue('50');
+	const laps = async () => ((await hint.textContent()) ?? '').match(/(\d+)\s+laps/i)?.[1];
+	const before = await laps();
+	await page.getByRole('radio', { name: 'km', exact: true }).click();
+	await expect(distance).toHaveValue('80.467');
+	await expect(page.getByTestId('summary-total')).toContainText('km');
+	await expect(hint).toContainText('km');
+	expect(await laps()).toBe(before);
+	await page.getByRole('radio', { name: 'mi', exact: true }).click();
+	await expect(distance).toHaveValue('50');
+	await expect(page.getByTestId('summary-total')).toContainText('mi');
+	expect(await laps()).toBe(before);
+
+	await page.getByRole('radio', { name: 'Minimum climbing' }).click();
+	const climbing = page.getByTestId('min-elevation-input');
+	await expect(climbing).toHaveValue('3281');
+	await page.getByRole('radio', { name: 'km', exact: true }).click();
+	await expect(climbing).toHaveValue('1000');
+	await expect(page.getByTestId('summary-gain')).toContainText('m');
+	await page.getByRole('radio', { name: 'mi', exact: true }).click();
+	await expect(climbing).toHaveValue('3281');
+	await expect(page.getByTestId('summary-gain')).toContainText('ft');
+});
+
+test('sample climbing mode can download at the default', async ({ page }) => {
+	await page.goto('/loopr/');
+	await page.getByTestId('sample-button').click();
+	await expect(page.getByTestId('summary')).toBeVisible();
+	await page.getByRole('radio', { name: 'Minimum climbing' }).click();
+	await expect(page.getByText("That's more than 100 laps")).toHaveCount(0);
+	await expect(page.getByTestId('download-button')).toBeEnabled();
+});
+
+test('a flat loop lowers the untouched climbing default to 100 laps', async ({ page }) => {
+	await page.goto('/loopr/');
+	await page.locator('[data-testid="file-input"]').setInputFiles({
+		name: 'flat.gpx',
+		mimeType: 'application/gpx+xml',
+		buffer: Buffer.from(`<?xml version="1.0"?>
+<gpx version="1.1" creator="t" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk><name>Flat</name><trkseg>
+    <trkpt lat="40" lon="-80"><ele>100</ele></trkpt>
+    <trkpt lat="40.002" lon="-80"><ele>101</ele></trkpt>
+    <trkpt lat="40.002" lon="-79.998"><ele>101</ele></trkpt>
+    <trkpt lat="40" lon="-79.998"><ele>100</ele></trkpt>
+    <trkpt lat="40" lon="-80"><ele>100</ele></trkpt>
+  </trkseg></trk>
+</gpx>`)
+	});
+	await page.getByRole('radio', { name: 'Minimum climbing' }).click();
+	const note = page.getByTestId('climbing-adjusted');
+	await expect(note).toBeVisible();
+	await expect(note).toContainText('100 laps');
+	await expect(note).toContainText('1,000 m');
+	await expect(page.getByTestId('min-elevation-input')).toHaveValue('328');
+	await expect(page.getByTestId('summary-laps')).toHaveText('100');
+	await expect(page.getByTestId('download-button')).toBeEnabled();
+});
+
+function denseTrack(count: number): Buffer {
+	// Points step far enough that a grade window closes in one segment. A
+	// stack of identical points never reaches 100 m and makes that scan quadratic.
+	const body: string[] = [];
+	const span = Math.max(1, count - 1);
+	for (let i = 0; i < count; i++) {
+		const lat = (10 + (i % span) * 0.001).toFixed(5);
+		body.push(`<trkpt lat="${lat}" lon="-80"><ele>10</ele></trkpt>`);
+	}
+	return Buffer.from(
+		`<?xml version="1.0"?><gpx version="1.1" creator="t" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Dense</name><trkseg>${body.join('')}</trkseg></trk></gpx>`
+	);
+}
+
+test('a source track over 50,000 points is blocked with both counts', async ({ page }) => {
+	await page.goto('/loopr/');
+	await page.locator('[data-testid="file-input"]').setInputFiles({
+		name: 'dense.gpx',
+		mimeType: 'application/gpx+xml',
+		buffer: denseTrack(50_001)
+	});
+	const budget = page.getByTestId('point-budget');
+	await expect(budget).toBeVisible();
+	await expect(budget).toContainText('50,001');
+	await expect(budget).toContainText('100,001');
+	await expect(budget).toContainText('50,000');
+	await expect(budget).toContainText(/not shortened/i);
+	await expect(page.getByTestId('download-button')).toBeDisabled();
+});
+
+test('a stitch over 50,000 points is blocked with both counts', async ({ page }) => {
+	await page.goto('/loopr/');
+	await page.locator('[data-testid="file-input"]').setInputFiles({
+		name: 'dense.gpx',
+		mimeType: 'application/gpx+xml',
+		buffer: denseTrack(501)
+	});
+	await page.getByTestId('laps-input').fill('100');
+	const budget = page.getByTestId('point-budget');
+	await expect(budget).toBeVisible();
+	await expect(budget).toContainText('501');
+	await expect(budget).toContainText('50,001');
+	await expect(budget).toContainText('50,000');
+	await expect(budget).toContainText(/not shortened/i);
+	await expect(page.getByTestId('download-button')).toBeDisabled();
+	await expect(page.getByTestId('summary')).toBeVisible();
 });

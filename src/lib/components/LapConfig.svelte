@@ -5,7 +5,9 @@
 		distToMeters,
 		elevToMeters,
 		fmtElev,
-		elevUnit
+		elevUnit,
+		formatDistanceInput,
+		formatElevationInput
 	} from '$lib/format';
 	import type { Units } from '$lib/gpx';
 	import ErrorBlock from './ErrorBlock.svelte';
@@ -17,7 +19,8 @@
 	interface Props {
 		mode: Mode;
 		laps: number;
-		minDistance: number;
+		/** Target minimum distance, in meters. */
+		minDistanceMeters: number;
 		units: Units;
 		/** True when the loaded route is being ridden out-and-back (A-B-A). */
 		outAndBack?: boolean;
@@ -32,7 +35,7 @@
 		renameOpen: boolean;
 		onMode: (m: Mode) => void;
 		onLaps: (n: number) => void;
-		onMinDistance: (v: number) => void;
+		onMinDistanceMeters: (meters: number) => void;
 		onMinDistInclCommute: (v: boolean) => void;
 		onAddMarkers: (v: boolean) => void;
 		onCustomName: (v: string) => void;
@@ -49,15 +52,18 @@
 		onClimbBasis: (basis: ClimbBasis) => void;
 		/** Round-trip commute elevation gain (gain + loss) in meters. null when no commute. */
 		commuteGainMeters: number | null;
-		minElevation: number;
+		/** Target minimum climbing, in meters. */
+		minElevationMeters: number;
 		minElevInclCommute: boolean;
-		onMinElevation: (v: number) => void;
+		/** Set when the untouched 1,000 m default was lowered to 100 laps. */
+		climbingNote: string | null;
+		onMinElevationMeters: (meters: number) => void;
 		onMinElevInclCommute: (v: boolean) => void;
 	}
 	let {
 		mode,
 		laps,
-		minDistance,
+		minDistanceMeters,
 		units,
 		outAndBack = false,
 		lapDistanceMeters,
@@ -69,12 +75,12 @@
 		renameOpen,
 		onMode,
 		onLaps,
-		onMinDistance,
+		onMinDistanceMeters,
 		onMinDistInclCommute,
 		onAddMarkers,
 		onCustomName,
 		onRenameOpen,
-		minElevation,
+		minElevationMeters,
 		minElevInclCommute,
 		lapGainMeters,
 		rawGainMeters,
@@ -82,7 +88,8 @@
 		unknownMeters,
 		climbBasis,
 		commuteGainMeters,
-		onMinElevation,
+		climbingNote,
+		onMinElevationMeters,
 		onMinElevInclCommute,
 		onClimbBasis
 	}: Props = $props();
@@ -107,7 +114,7 @@
 	const computedLaps = $derived.by(() => {
 		if (mode === 'distance') {
 			if (!lapDistanceMeters || lapDistanceMeters <= 0) return null;
-			let targetMeters = distToMeters(minDistance, units);
+			let targetMeters = minDistanceMeters;
 			if (minDistInclCommute && commuteDistanceMeters) {
 				targetMeters = Math.max(0, targetMeters - 2 * commuteDistanceMeters);
 			}
@@ -115,7 +122,7 @@
 		}
 		if (mode === 'elevation') {
 			if (!lapGainMeters || lapGainMeters <= 0) return null;
-			let targetMeters = elevToMeters(minElevation, units);
+			let targetMeters = minElevationMeters;
 			if (minElevInclCommute && commuteGainMeters) {
 				targetMeters = Math.max(0, targetMeters - commuteGainMeters);
 			}
@@ -265,11 +272,15 @@
 					<input
 						id="min-distance-input"
 						type="number"
-						min="1"
-						value={minDistance}
+						min="0"
+						step="any"
+						inputmode="decimal"
+						value={formatDistanceInput(minDistanceMeters, units)}
 						data-testid="min-distance-input"
 						oninput={(e) =>
-							onMinDistance(clampDistance((e.currentTarget as HTMLInputElement).value))}
+							onMinDistanceMeters(
+								distToMeters(clampDistance((e.currentTarget as HTMLInputElement).value), units)
+							)}
 					/>
 					<span class="bignum-suffix">{distUnit(units)} minimum</span>
 				</div>
@@ -350,14 +361,29 @@
 					<input
 						id="min-elevation-input"
 						type="number"
-						min="1"
-						value={minElevation}
+						min="0"
+						step="any"
+						inputmode="decimal"
+						value={formatElevationInput(minElevationMeters, units)}
+						aria-describedby={climbingNote ? 'climbing-adjusted' : undefined}
 						data-testid="min-elevation-input"
 						oninput={(e) =>
-							onMinElevation(clampDistance((e.currentTarget as HTMLInputElement).value))}
+							onMinElevationMeters(
+								elevToMeters(clampDistance((e.currentTarget as HTMLInputElement).value), units)
+							)}
 					/>
 					<span class="bignum-suffix">{elevUnit(units)} minimum</span>
 				</div>
+				{#if climbingNote}
+					<p
+						id="climbing-adjusted"
+						class="climbing-note"
+						data-testid="climbing-adjusted"
+						role="status"
+					>
+						{climbingNote}
+					</p>
+				{/if}
 				{#if rawGainMeters !== null && rawGainMeters <= 0}
 					<ErrorBlock
 						title="No elevation data on this loop"

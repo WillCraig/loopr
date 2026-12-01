@@ -20,7 +20,7 @@ jobs:
   functional:
     # ubuntu-latest is 26.04, which Playwright 1.59.1 cannot install browsers on.
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -54,9 +54,31 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
           restore-keys: playwright-${{ runner.os }}-
 
+      # --with-deps downloads ~137 MB of apt packages. Those debs are not in
+      # the browser cache. Keep them here so the visual job does not download
+      # the same set from the Ubuntu mirror at the same time.
+      - name: Cache Playwright system packages
+        uses: actions/cache@v4
+        with:
+          path: ~/playwright-apt
+          key: playwright-apt-ubuntu-24.04-${{ steps.playwright-version.outputs.version }}
+
       - name: Install Playwright browsers
-        timeout-minutes: 10
-        run: bunx playwright install --with-deps chromium firefox webkit
+        timeout-minutes: 25
+        run: |
+          mkdir -p "$HOME/playwright-apt"
+          shopt -s nullglob
+          cached=( "$HOME/playwright-apt"/*.deb )
+          if [ "${#cached[@]}" -gt 0 ]; then
+            sudo cp -n "${cached[@]}" /var/cache/apt/archives/
+          fi
+          sudo tee /etc/apt/apt.conf.d/99parallel >/dev/null <<'EOF'
+          APT::Acquire::Retries "5";
+          APT::Acquire::Queue-Mode "host";
+          Acquire::http::Pipeline-Depth "5";
+          EOF
+          bunx playwright install --with-deps chromium firefox webkit
+          cp -n /var/cache/apt/archives/*.deb "$HOME/playwright-apt/" || true
 
       - name: Cross-browser functional and accessibility tests
         run: bun run test:e2e:functional
@@ -75,8 +97,12 @@ jobs:
     # Visual baselines are Linux renders. ubuntu-latest is 26.04, which
     # Playwright 1.59.1 cannot install browsers on, so stay on 24.04.
     # Never a GitHub-hosted macos-* runner and never the self-hosted Mac.
+    # After functional so the two jobs do not download the apt set at once.
+    # Still run when functional's tests fail, so a green install can be reused.
+    needs: functional
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -105,9 +131,28 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
           restore-keys: playwright-${{ runner.os }}-
 
+      - name: Cache Playwright system packages
+        uses: actions/cache@v4
+        with:
+          path: ~/playwright-apt
+          key: playwright-apt-ubuntu-24.04-${{ steps.playwright-version.outputs.version }}
+
       - name: Install visual-test browsers
-        timeout-minutes: 10
-        run: bunx playwright install --with-deps chromium firefox webkit
+        timeout-minutes: 25
+        run: |
+          mkdir -p "$HOME/playwright-apt"
+          shopt -s nullglob
+          cached=( "$HOME/playwright-apt"/*.deb )
+          if [ "${#cached[@]}" -gt 0 ]; then
+            sudo cp -n "${cached[@]}" /var/cache/apt/archives/
+          fi
+          sudo tee /etc/apt/apt.conf.d/99parallel >/dev/null <<'EOF'
+          APT::Acquire::Retries "5";
+          APT::Acquire::Queue-Mode "host";
+          Acquire::http::Pipeline-Depth "5";
+          EOF
+          bunx playwright install --with-deps chromium firefox webkit
+          cp -n /var/cache/apt/archives/*.deb "$HOME/playwright-apt/" || true
 
       - name: Compare cross-browser screenshots
         if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.update_snapshots != 'true' }}

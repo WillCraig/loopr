@@ -20,6 +20,7 @@ export {
 	downloadSuffix,
 	fileMaxGradientPct,
 	listTracks,
+	ridePointCounts,
 	suggestedRideName,
 	withOnlyTrack
 } from './ride';
@@ -28,6 +29,7 @@ export type {
 	DownloadSuffixInput,
 	RideLengthMode,
 	RideNameInput,
+	RidePointCounts,
 	TrackListing
 } from './ride';
 export { serializeGpx } from './serialize';
