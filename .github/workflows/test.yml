@@ -20,7 +20,7 @@ jobs:
   functional:
     # ubuntu-latest is 26.04, which Playwright 1.59.1 cannot install browsers on.
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -54,8 +54,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
           restore-keys: playwright-${{ runner.os }}-
 
+      # --with-deps installs apt packages that are not in the browser cache.
+      # A slow Ubuntu mirror can spend more than 10 minutes on that download.
       - name: Install Playwright browsers
-        timeout-minutes: 10
+        timeout-minutes: 25
         run: bunx playwright install --with-deps chromium firefox webkit
 
       - name: Cross-browser functional and accessibility tests
@@ -76,7 +78,7 @@ jobs:
     # Playwright 1.59.1 cannot install browsers on, so stay on 24.04.
     # Never a GitHub-hosted macos-* runner and never the self-hosted Mac.
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -105,8 +107,9 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
           restore-keys: playwright-${{ runner.os }}-
 
+      # Same apt-backed install as the functional job. Keep the longer limit.
       - name: Install visual-test browsers
-        timeout-minutes: 10
+        timeout-minutes: 25
         run: bunx playwright install --with-deps chromium firefox webkit
 
       - name: Compare cross-browser screenshots
