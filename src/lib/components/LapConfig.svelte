@@ -11,6 +11,8 @@
 	import ErrorBlock from './ErrorBlock.svelte';
 
 	export type Mode = 'laps' | 'distance' | 'elevation';
+	/** Which elevation figure the climbing target divides by. */
+	export type ClimbBasis = 'raw' | 'smoothed';
 
 	interface Props {
 		mode: Mode;
@@ -35,8 +37,16 @@
 		onAddMarkers: (v: boolean) => void;
 		onCustomName: (v: string) => void;
 		onRenameOpen: (v: boolean) => void;
-		/** Elevation gain per lap in meters (from the un-repeated GPX). null when no route loaded. */
+		/** Elevation gain per lap in meters used for the target. null when no route loaded. */
 		lapGainMeters: number | null;
+		/** Raw gain per lap, in meters. null when no route is loaded. */
+		rawGainMeters: number | null;
+		/** Smoothed gain per lap, in meters. null when no route is loaded. */
+		smoothedGainMeters: number | null;
+		/** Distance along each lap with no elevation, in meters. */
+		unknownMeters: number | null;
+		climbBasis: ClimbBasis;
+		onClimbBasis: (basis: ClimbBasis) => void;
 		/** Round-trip commute elevation gain (gain + loss) in meters. null when no commute. */
 		commuteGainMeters: number | null;
 		minElevation: number;
@@ -67,10 +77,28 @@
 		minElevation,
 		minElevInclCommute,
 		lapGainMeters,
+		rawGainMeters,
+		smoothedGainMeters,
+		unknownMeters,
+		climbBasis,
 		commuteGainMeters,
 		onMinElevation,
-		onMinElevInclCommute
+		onMinElevInclCommute,
+		onClimbBasis
 	}: Props = $props();
+
+	function basisName(basis: ClimbBasis): string {
+		switch (basis) {
+			case 'raw':
+				return 'raw gain';
+			case 'smoothed':
+				return 'smoothed gain';
+			default: {
+				const exhaustive: never = basis;
+				return exhaustive;
+			}
+		}
+	}
 
 	// Tab label alternatives: 'Elevation gain', 'Total climbing'
 	const ELEVATION_TAB_LABEL = 'Minimum climbing';
@@ -284,6 +312,39 @@
 						</label>
 					</div>
 				{/if}
+				{#if rawGainMeters !== null && rawGainMeters > 0 && smoothedGainMeters !== null}
+					<fieldset class="climb-basis" data-testid="climb-basis">
+						<legend>Climbing number for this target</legend>
+						<label class="scope-option">
+							<input
+								type="radio"
+								name="climb-basis"
+								checked={climbBasis === 'raw'}
+								data-testid="climb-basis-raw"
+								onchange={() => onClimbBasis('raw')}
+							/>
+							Raw gain
+							<span class="scope-help">
+								{fmtElev(rawGainMeters, units)}
+								{elevUnit(units)} per lap, every upward step
+							</span>
+						</label>
+						<label class="scope-option">
+							<input
+								type="radio"
+								name="climb-basis"
+								checked={climbBasis === 'smoothed'}
+								data-testid="climb-basis-smoothed"
+								onchange={() => onClimbBasis('smoothed')}
+							/>
+							Smoothed gain
+							<span class="scope-help">
+								{fmtElev(smoothedGainMeters, units)}
+								{elevUnit(units)} per lap, 100 m windows
+							</span>
+						</label>
+					</fieldset>
+				{/if}
 				<div class="bignum-input">
 					<label class="sr-only" for="min-elevation-input">Target minimum elevation gain</label>
 					<input
@@ -297,10 +358,15 @@
 					/>
 					<span class="bignum-suffix">{elevUnit(units)} minimum</span>
 				</div>
-				{#if lapGainMeters !== null && lapGainMeters <= 0}
+				{#if rawGainMeters !== null && rawGainMeters <= 0}
 					<ErrorBlock
 						title="No elevation data on this loop"
 						detail="This route has no recorded elevation. Switch to laps or distance, or use a route that includes elevation data."
+					/>
+				{:else if lapGainMeters !== null && lapGainMeters <= 0}
+					<ErrorBlock
+						title="Smoothed gain is 0"
+						detail="Every 100 m window on this loop nets no climb. Use the raw sum, or switch to laps or distance."
 					/>
 				{:else if computedLaps !== null && totalElevMeters !== null}
 					<div class="live-compute" data-testid="elevation-hint">
@@ -309,11 +375,19 @@
 						<span>·</span>
 						<strong>{fmtElev(totalElevMeters, units)} {elevUnit(units)}</strong>
 						<span>climbing</span>
+						<span>·</span>
+						<span data-testid="elevation-basis">using {basisName(climbBasis)}</span>
 						{#if everests !== null}
 							<span>·</span>
 							<span>🏔 {everests.toFixed(1)}× Everest</span>
 						{/if}
 					</div>
+				{/if}
+				{#if unknownMeters !== null && unknownMeters > 0}
+					<p class="climb-note" data-testid="elevation-unknown">
+						{fmtDistance(unknownMeters, units)}
+						{distUnit(units)} of each lap had no elevation.
+					</p>
 				{/if}
 			</div>
 		{/if}

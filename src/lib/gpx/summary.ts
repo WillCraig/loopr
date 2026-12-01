@@ -1,6 +1,7 @@
+import { elevationStats } from './elevation';
 import { haversine } from './geo';
 import { steepestWindow } from './grade';
-import type { CommuteSummary, Gpx, Summary, TrackSummary, Units } from './types';
+import type { CommuteSummary, Gpx, Summary, TrackPoint, TrackSummary, Units } from './types';
 
 const M_PER_MI = 1609.344;
 const M_PER_FT = 0.3048;
@@ -14,10 +15,12 @@ const M_PER_FT = 0.3048;
  * don't loop (or weren't repeated) report `laps = 1`.
  *
  * - Distance uses the 2D haversine sum between consecutive points.
- * - Elevation gain/loss sums positive/negative deltas; missing elevation reads
- *   as 0.
- * - Max gradient is the steepest slope across any window of ≥100m. The window
- *   slides forward one point at a time; the trailing partial is ignored.
+ * - Elevation gain/loss sums positive/negative deltas on steps whose two ends
+ *   both have an elevation. A missing elevation is unknown, not 0.
+ * - Smoothed gain sums those deltas across non-overlapping windows of ≥100m.
+ * - Max gradient is the steepest slope across any window of ≥100m that has an
+ *   elevation on every point. The window slides one point at a time; the
+ *   trailing partial is ignored.
  */
 export function computeSummary(gpx: Gpx, units: Units, commute?: Gpx): Summary {
 	const tracks: TrackSummary[] = gpx.tracks.map((t) => summarizeTrack(t, units));
@@ -32,48 +35,44 @@ function summarizeCommute(commute: Gpx, units: Units): CommuteSummary | undefine
 	const pts = commute.tracks[0]?.points;
 	if (!pts || pts.length < 2) return undefined;
 	let totalMeters = 0;
-	let gainMeters = 0;
-	let lossMeters = 0;
 	for (let i = 1; i < pts.length; i++) {
 		totalMeters += haversine(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon);
-		const dEle = (pts[i].ele ?? 0) - (pts[i - 1].ele ?? 0);
-		if (dEle > 0) gainMeters += dEle;
-		else lossMeters += -dEle;
 	}
+	const climb = elevationStats(pts);
 	return {
 		distance: distanceInUnits(totalMeters, units),
-		elevationGain: elevationInUnits(gainMeters, units),
-		elevationLoss: elevationInUnits(lossMeters, units)
+		elevationGain: elevationInUnits(climb.gainMeters, units),
+		elevationLoss: elevationInUnits(climb.lossMeters, units),
+		smoothedElevationGain: elevationInUnits(climb.smoothedGainMeters, units),
+		smoothedElevationLoss: elevationInUnits(climb.smoothedLossMeters, units),
+		unknownDistance: distanceInUnits(climb.unknownMeters, units)
 	};
 }
 
 function summarizeTrack(
-	track: { name?: string; points: { lat: number; lon: number; ele?: number }[] },
+	track: { name?: string; points: TrackPoint[] },
 	units: Units
 ): TrackSummary {
 	const pts = track.points;
 	const laps = detectLaps(pts);
 	let totalMeters = 0;
-	let gainMeters = 0;
-	let lossMeters = 0;
 
 	for (let i = 1; i < pts.length; i++) {
 		totalMeters += haversine(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon);
-		const dEle = (pts[i].ele ?? 0) - (pts[i - 1].ele ?? 0);
-		if (dEle > 0) gainMeters += dEle;
-		else lossMeters += -dEle;
 	}
-
-	const grade = maxGradientPct(pts);
+	const climb = elevationStats(pts);
 
 	return {
 		name: track.name ?? '',
 		laps,
 		distancePerLap: distanceInUnits(totalMeters / laps, units),
 		totalDistance: distanceInUnits(totalMeters, units),
-		elevationGain: elevationInUnits(gainMeters, units),
-		elevationLoss: elevationInUnits(lossMeters, units),
-		maxGradientPct: grade
+		elevationGain: elevationInUnits(climb.gainMeters, units),
+		elevationLoss: elevationInUnits(climb.lossMeters, units),
+		smoothedElevationGain: elevationInUnits(climb.smoothedGainMeters, units),
+		smoothedElevationLoss: elevationInUnits(climb.smoothedLossMeters, units),
+		unknownDistance: distanceInUnits(climb.unknownMeters, units),
+		maxGradientPct: maxGradientPct(pts)
 	};
 }
 
