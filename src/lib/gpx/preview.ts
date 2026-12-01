@@ -36,6 +36,8 @@ export interface PreviewModel {
 	frame: Frame;
 	tracks: PreviewTrack[];
 	pins: PreviewPin[];
+	/** The chosen track before it was thinned. Empty when the rider has not simplified. */
+	original: string;
 	/** Null when the file has no elevation. A point with no elevation breaks the line. */
 	profile: { line: string; steep: string[] } | null;
 }
@@ -140,11 +142,16 @@ export function findWindows(
 export function buildPreview(
 	ride: Gpx,
 	loops: TrackPoint[][],
-	commute: TrackPoint[] | null
+	commute: TrackPoint[] | null,
+	original: TrackPoint[] | null = null
 ): PreviewModel {
 	const lines = ride.tracks.map((t) => t.points);
 	const pointCount = lines.reduce((sum, pts) => sum + pts.length, 0);
-	const frame = frameOf(lines.flat());
+	const framePoints = lines.flat();
+	if (original) framePoints.push(...original);
+	const frame = frameOf(framePoints);
+	const originalLine =
+		original && original.length > 1 ? polyline(frame, original, 0, original.length - 1) : '';
 	const tracks: PreviewTrack[] = [];
 	const profileTracks: TrackPoint[][] = [];
 	const profileSteep: { track: number; start: number; end: number }[] = [];
@@ -171,6 +178,7 @@ export function buildPreview(
 		frame,
 		tracks,
 		pins: pinsOf(ride.waypoints, frame),
+		original: originalLine,
 		profile: profileOf(profileTracks, profileSteep)
 	};
 }

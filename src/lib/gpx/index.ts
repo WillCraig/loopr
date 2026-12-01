@@ -14,6 +14,7 @@ export type { PreviewPin } from './preview';
 export { repeat } from './repeat';
 export { reverseLoop } from './reverse';
 export { closestAlong, loopIsClosed, rotateLoop } from './seam';
+export { simplifyTrack } from './simplify';
 export {
 	buildDownload,
 	commuteCoversTarget,

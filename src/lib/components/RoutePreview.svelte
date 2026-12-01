@@ -19,12 +19,14 @@
 		/** One lap of each track, in the same order as `ride.tracks`, before the commute is joined. */
 		loops: TrackPoint[][];
 		commute: TrackPoint[] | null;
+		/** The chosen track before it was thinned, in the same shape as the ride. */
+		original?: TrackPoint[] | null;
 		/** Present when the rider can move where a closed loop begins. */
 		start?: StartEdit | null;
 	}
-	let { ride, loops, commute, start = null }: Props = $props();
+	let { ride, loops, commute, original = null, start = null }: Props = $props();
 
-	const model = $derived(buildPreview(ride, loops, commute));
+	const model = $derived(buildPreview(ride, loops, commute, original));
 	const pinRadius = $derived(Math.max(model.width, model.height) * 0.012);
 	const showLegend = $derived(model.tracks.some((track) => track.out.length > 0));
 	const startDisplay = $derived.by(() => {
@@ -139,6 +141,9 @@
 		onpointercancel={onPointerUp}
 	>
 		<title id="preview-map-title">The line that will be downloaded</title>
+		{#if model.original}
+			<path class="source" data-testid="preview-original" d={model.original} />
+		{/if}
 		{#each model.tracks as track, index (index)}
 			{#if track.out}
 				<path class="out" data-testid="preview-out" d={track.out} />
@@ -165,11 +170,17 @@
 			</circle>
 		{/each}
 	</svg>
-	{#if showLegend}
+	{#if showLegend || model.original}
 		<ul class="legend">
-			<li><span class="swatch out"></span> Out</li>
-			<li><span class="swatch laps"></span> Laps</li>
-			<li><span class="swatch home"></span> Home</li>
+			{#if model.original}
+				<li><span class="swatch source"></span> Original</li>
+				<li><span class="swatch laps"></span> Simplified</li>
+			{/if}
+			{#if showLegend}
+				<li><span class="swatch out"></span> Out</li>
+				<li><span class="swatch laps"></span> Laps</li>
+				<li><span class="swatch home"></span> Home</li>
+			{/if}
 		</ul>
 	{/if}
 	{#if model.profile}
@@ -267,6 +278,10 @@
 		stroke: var(--ink-2);
 		stroke-width: 2;
 	}
+	.source {
+		stroke: var(--ink-3);
+		stroke-width: 6;
+	}
 	.laps {
 		stroke: var(--accent);
 		stroke-width: 2.5;
@@ -312,6 +327,10 @@
 	}
 	.swatch.out {
 		border-top-color: var(--ink-2);
+	}
+	.swatch.source {
+		border-top-color: var(--ink-3);
+		border-top-width: 6px;
 	}
 	.swatch.laps {
 		border-top-color: var(--accent);
