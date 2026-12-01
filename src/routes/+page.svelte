@@ -18,17 +18,27 @@
 		parseGpx,
 		reverseCommute,
 		reverseLoop,
+		ridePointCounts,
 		serializeGpx,
 		startEndGapMeters,
 		suggestedRideName,
 		withOnlyTrack
 	} from '$lib/gpx';
-	import type { Gpx, Units } from '$lib/gpx';
-	import { distToMeters, elevToMeters, safeFilename } from '$lib/format';
+	import type { DownloadPlan, Gpx, Units } from '$lib/gpx';
+	import { safeFilename } from '$lib/format';
 	import { SAMPLE_FILENAME, sampleGpxText } from '$lib/sample';
+	import {
+		DEFAULT_CLIMBING_METERS,
+		DEFAULT_DISTANCE_METERS,
+		climbingAdjustmentNote,
+		describePointBudget,
+		effectiveClimbingTarget,
+		exceedsPointBudget
+	} from '$lib/targets';
 
 	import CommuteJoinNotice from '$lib/components/CommuteJoin.svelte';
 	import DownloadButton from '$lib/components/DownloadButton.svelte';
+	import ErrorBlock from '$lib/components/ErrorBlock.svelte';
 	import TrackPicker from '$lib/components/TrackPicker.svelte';
 	import DropZone from '$lib/components/DropZone.svelte';
 	import type { DropError, DropState, LoadedSummary } from '$lib/components/DropZone.svelte';
@@ -53,13 +63,14 @@
 
 	let mode = $state<Mode>('laps');
 	let laps = $state(2);
-	let minDistance = $state(50);
+	let minDistanceMeters = $state(DEFAULT_DISTANCE_METERS);
 	let units = $state<Units>('mi');
 	let addMarkers = $state(true);
 	let customName = $state('');
 	let renameOpen = $state(false);
 	let minDistInclCommute = $state(false);
-	let minElevation = $state(29029); // Everest in feet (matches default units = 'mi')
+	let minElevationMeters = $state(DEFAULT_CLIMBING_METERS);
+	let climbingEdited = $state(false);
 	let minElevInclCommute = $state(false);
 
 	let commuteEnabled = $state(false);
@@ -121,6 +132,15 @@
 		return s.elevationGain;
 	});
 
+	const climbing = $derived(
+		effectiveClimbingTarget({
+			storedMeters: minElevationMeters,
+			lapGainMeters,
+			edited: climbingEdited
+		})
+	);
+	const climbingNote = $derived(climbingAdjustmentNote(climbing, units));
+
 	const commuteGainRoundTripMeters = $derived.by(() => {
 		if (!commuteEnabled || !commuteParsed) return null;
 		const s = computeSummary(commuteParsed, 'km').tracks[0];
@@ -132,7 +152,7 @@
 	const computedLaps = $derived.by(() => {
 		if (mode === 'distance') {
 			if (!lapDistanceMeters || lapDistanceMeters <= 0) return null;
-			let targetMeters = distToMeters(minDistance, units);
+			let targetMeters = minDistanceMeters;
 			if (minDistInclCommute && commuteDistanceMeters) {
 				targetMeters = Math.max(0, targetMeters - 2 * commuteDistanceMeters);
 			}
@@ -140,7 +160,7 @@
 		}
 		if (mode === 'elevation') {
 			if (!lapGainMeters || lapGainMeters <= 0) return null;
-			let targetMeters = elevToMeters(minElevation, units);
+			let targetMeters = climbing.meters;
 			if (minElevInclCommute && commuteGainRoundTripMeters) {
 				targetMeters = Math.max(0, targetMeters - commuteGainRoundTripMeters);
 			}
@@ -209,8 +229,7 @@
 	const coversTarget = $derived(
 		commuteCoversTarget({
 			mode,
-			targetMeters:
-				mode === 'elevation' ? elevToMeters(minElevation, units) : distToMeters(minDistance, units),
+			targetMeters: mode === 'elevation' ? climbing.meters : minDistanceMeters,
 			commuteCountsTowardTarget:
 				mode === 'distance'
 					? minDistInclCommute
@@ -235,20 +254,39 @@
 	);
 	const ridename = $derived(customName.trim() || defaultRidename);
 
-	const plannedRide = $derived.by(() => {
+	function planFor(lapCount: number): DownloadPlan | null {
 		if (!effectiveGpx) return null;
-		return buildDownload({
+		return {
 			loop: effectiveGpx,
-			laps: Math.min(effectiveLaps, 100),
+			laps: lapCount,
 			name: ridename,
-			markers: false,
+			markers: addMarkers,
 			commute: commuteForRide,
 			commuteOnly: saveCommuteOnly
-		});
+		};
+	}
+
+	const cappedCounts = $derived.by(() => {
+		const plan = planFor(Math.min(effectiveLaps, 100));
+		return plan ? ridePointCounts(plan) : null;
+	});
+	const askedCounts = $derived.by(() => {
+		if (effectiveLaps <= 100) return cappedCounts;
+		const plan = planFor(effectiveLaps);
+		return plan ? ridePointCounts(plan) : null;
+	});
+	const pointBudgetError = $derived(
+		!overCap && askedCounts ? describePointBudget(askedCounts) : null
+	);
+
+	const plannedRide = $derived.by(() => {
+		const plan = planFor(Math.min(effectiveLaps, 100));
+		if (!plan || (cappedCounts && exceedsPointBudget(cappedCounts))) return null;
+		return buildDownload({ ...plan, markers: false });
 	});
 
 	const summaryView: SummaryView | null = $derived.by(() => {
-		if (!effectiveGpx || !trackSummary || !plannedRide) return null;
+		if (!effectiveGpx || !trackSummary) return null;
 		const summary = computeSummary(effectiveGpx, 'km', commuteForRide ?? undefined);
 		const km = summary.tracks[0];
 		if (!km) return null;
@@ -261,8 +299,8 @@
 			lapDistanceMeters: km.distancePerLap * 1000,
 			lapGainMeters: km.elevationGain,
 			lapLossMeters: km.elevationLoss,
-			maxGradientPct: fileMaxGradientPct(plannedRide),
-			gradeIncludesCommute: activeCommute !== null,
+			maxGradientPct: plannedRide ? fileMaxGradientPct(plannedRide) : trackSummary.maxGradientPct,
+			gradeIncludesCommute: plannedRide ? activeCommute !== null : false,
 			commute: summary.commute
 				? {
 						distanceMeters: summary.commute.distance * 1000,
@@ -274,18 +312,13 @@
 	});
 
 	function downloadRide(): Gpx | null {
-		if (!effectiveGpx) return null;
-		return buildDownload({
-			loop: effectiveGpx,
-			laps: effectiveLaps,
-			name: ridename,
-			markers: addMarkers,
-			commute: commuteForRide,
-			commuteOnly: saveCommuteOnly
-		});
+		const plan = planFor(effectiveLaps);
+		if (!plan || (askedCounts && exceedsPointBudget(askedCounts))) return null;
+		return buildDownload(plan);
 	}
 
 	const previewRide = $derived.by(() => {
+		if (askedCounts && exceedsPointBudget(askedCounts)) return null;
 		try {
 			return downloadRide();
 		} catch {
@@ -312,6 +345,9 @@
 		} else if (!saveCommuteOnly && needsOneWayConfirm && !oneWayJumpConfirmed) {
 			downloadEnabled = false;
 			disabledReason = 'Confirm the jump from the end of the route back to the start.';
+		} else if (pointBudgetError) {
+			downloadEnabled = false;
+			disabledReason = pointBudgetError.detail;
 		} else {
 			downloadEnabled = true;
 			disabledReason = '';
@@ -694,25 +730,29 @@
 			<LapConfig
 				{mode}
 				{laps}
-				{minDistance}
+				{minDistanceMeters}
 				{units}
 				outAndBack={oabActive}
 				{lapDistanceMeters}
 				{commuteDistanceMeters}
 				{minDistInclCommute}
-				{minElevation}
+				minElevationMeters={climbing.meters}
 				{minElevInclCommute}
 				{lapGainMeters}
 				commuteGainMeters={commuteGainRoundTripMeters}
+				{climbingNote}
 				{addMarkers}
 				{customName}
 				nameSuggestion={defaultRidename}
 				{renameOpen}
 				onMode={(m) => (mode = m)}
 				onLaps={(n) => (laps = n)}
-				onMinDistance={(v) => (minDistance = v)}
+				onMinDistanceMeters={(v) => (minDistanceMeters = v)}
 				onMinDistInclCommute={(v) => (minDistInclCommute = v)}
-				onMinElevation={(v) => (minElevation = v)}
+				onMinElevationMeters={(v) => {
+					climbingEdited = true;
+					minElevationMeters = v;
+				}}
 				onMinElevInclCommute={(v) => (minElevInclCommute = v)}
 				onAddMarkers={(v) => (addMarkers = v)}
 				onCustomName={(v) => (customName = v)}
@@ -742,6 +782,11 @@
 				<span class="section-num">04 — Save</span>
 				<h2 class="section-title">Take it with you.</h2>
 			</div>
+			{#if pointBudgetError}
+				<div data-testid="point-budget">
+					<ErrorBlock title={pointBudgetError.title} detail={pointBudgetError.detail} />
+				</div>
+			{/if}
 			<DownloadButton
 				enabled={downloadEnabled}
 				{ridename}

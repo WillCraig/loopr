@@ -91,3 +91,7 @@ export interface CommuteSummary {
 /** Hard cap on how many laps loopr will emit. Mirrors the UI's input range and
  *  the safety check in `repeat()` for minDistance mode. */
 export const MAX_LAPS = 100;
+
+/** Hard cap on track points, the same number the drop zone prints. A source
+ *  track or a stitched track over this is refused whole. Nothing is trimmed. */
+export const MAX_TRACK_POINTS = 50_000;

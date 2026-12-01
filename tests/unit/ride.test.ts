@@ -5,8 +5,10 @@ import {
 	commuteCoversTarget,
 	fileMaxGradientPct,
 	listTracks,
+	ridePointCounts,
 	withOnlyTrack
 } from '$lib/gpx/ride';
+import type { DownloadPlan, Gpx } from '$lib/gpx';
 import { fixture } from './fixtures';
 
 const TWO_TRACKS = `<?xml version="1.0"?>
@@ -247,5 +249,63 @@ describe('commuteCoversTarget', () => {
 				commuteRoundTripGainMeters: 80
 			})
 		).toBe(false);
+	});
+});
+
+describe('ridePointCounts', () => {
+	function plan(
+		loop: Gpx,
+		laps: number,
+		commute: Gpx | null = null,
+		commuteOnly = false
+	): DownloadPlan {
+		return {
+			loop,
+			laps,
+			name: 'Ride',
+			markers: true,
+			commute,
+			commuteOnly
+		};
+	}
+
+	function expectFullLine(input: DownloadPlan) {
+		const built = buildDownload(input);
+		const counts = ridePointCounts(input);
+		expect(counts.outputPoints).toBe(built.tracks[0].points.length);
+		expect(counts.outputPoints).toBeGreaterThan(0);
+	}
+
+	it('matches the downloaded line for loops, open routes, and commutes', () => {
+		const loop = parseGpx(fixture('simple_loop'));
+		const open = parseGpx(fixture('point_to_point'));
+		const commute = parseGpx(fixture('commute_segment'));
+		expectFullLine(plan(loop, 1));
+		expectFullLine(plan(loop, 3));
+		expectFullLine(plan(open, 2));
+		expectFullLine(plan(loop, 1, commute));
+		expectFullLine(plan(loop, 3, commute));
+		expectFullLine(plan(loop, 1, commute, true));
+	});
+
+	it('counts an offset commute without dropping the jump', () => {
+		const loop = parseGpx(fixture('simple_loop'));
+		const commute = parseGpx(`<?xml version="1.0"?>
+<gpx version="1.1" creator="x" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk><name>off</name><trkseg>
+    <trkpt lat="4" lon="4"/><trkpt lat="5" lon="5"/>
+  </trkseg></trk>
+</gpx>`);
+		expectFullLine(plan(loop, 1, commute));
+		expect(ridePointCounts(plan(loop, 1, commute)).outputPoints).toBe(9);
+	});
+
+	it('reports a stitch past 50,000 points without clamping the count', () => {
+		const points = Array.from({ length: 501 }, () => ({ lat: 1, lon: 2, ele: 10 }));
+		const loop: Gpx = { tracks: [{ name: 'Dense', points }], waypoints: [], routes: [] };
+		const counts = ridePointCounts(plan(loop, 100));
+		expect(counts.sourcePoints).toBe(501);
+		expect(counts.outputPoints).toBe(50_001);
+		expect(buildDownload(plan(loop, 100)).tracks[0].points).toHaveLength(50_001);
 	});
 });
