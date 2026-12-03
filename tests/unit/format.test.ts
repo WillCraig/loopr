@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { elevToMeters } from '$lib/format';
+import { distToMeters, elevToMeters, fmtElev, metersToDist, metersToElev } from '$lib/format';
 
 describe('elevToMeters', () => {
 	it('converts feet to meters (1 ft → 0.3048 m)', () => {
