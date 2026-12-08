@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { version as pkgVersion } from '$app/environment';
 	import {
 		GpxParseError,
 		LapCapExceededError,
@@ -644,7 +643,7 @@
 		try {
 			const repeated = downloadRide();
 			if (!repeated) return;
-			const xml = serializeGpx(repeated, pkgVersion);
+			const xml = serializeGpx(repeated, __APP_VERSION__);
 			const stem = filename.replace(/\.gpx$/i, '');
 			const suffix = downloadSuffix({
 				laps: effectiveLaps,
