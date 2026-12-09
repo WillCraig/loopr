@@ -17,6 +17,9 @@ declare global {
 		readonly PUBLIC_PLAUSIBLE_SCRIPT?: string;
 		readonly PUBLIC_CF_BEACON_TOKEN?: string;
 	}
+
+	// Git-derived app version injected by vite.config.ts (see scripts/version.ts).
+	const __APP_VERSION__: string;
 }
 
 export {};

@@ -2,7 +2,11 @@
 	"name": "loopr",
 	"private": true,
 	"license": "MIT",
-	"version": "0.0.1",
+	"version": "1.0.0",
+	"versionBaseline": {
+		"commit": "6c9b2835c0e58b63bf30a231f6b16cd47bc7b233",
+		"startingPatch": 0
+	},
 	"type": "module",
 	"trustedDependencies": [
 		"esbuild"
@@ -23,7 +27,8 @@
 		"test:visual": "playwright test visual.spec.ts",
 		"test:visual:update": "playwright test visual.spec.ts --update-snapshots",
 		"test": "bun run test:unit -- --run && bun run test:e2e",
-		"validate": "bun run verify && bun run test"
+		"validate": "bun run verify && bun run test",
+		"version": "bun scripts/version.ts"
 	},
 	"devDependencies": {
 		"@axe-core/playwright": "4.13.0",
