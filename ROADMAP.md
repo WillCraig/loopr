@@ -77,7 +77,6 @@ Ranked, with the issue that carries the evidence and the reproduction. These are
 7. **Space lap markers from the loop, not from a constant** (#45). A 390 m loop at 100 laps writes 100 lap waypoints onto 26 coordinates, so a head unit shows a quarter of them.
 8. **Validate coordinates at the door** (#44). Only `Number.isFinite` is checked; `lat="999"` is accepted and turns the review into a 16,880-mile ride with no warning.
 9. **Close the two contrast failures** (#46). Small mono text on the tinted surfaces lands at 4.07:1 and 4.19:1, and the axe suite never scans those states.
-10. **Make the README and the repo agree on a package manager** (#47). The README says pnpm, there is no pnpm lockfile, and CI, deploy, and every script use Bun, so a contributor installs a different dependency graph than CI tested.
 
 ## Next
 

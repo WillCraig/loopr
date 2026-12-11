@@ -21,16 +21,15 @@ Live site: [willcraig.github.io/loopr](https://willcraig.github.io/loopr/).
 - SvelteKit + Svelte 5 (runes), TypeScript strict
 - `@sveltejs/adapter-static` → GitHub Pages at `/loopr/`
 - Vitest + Playwright
-- pnpm
+- Bun (version pinned by `packageManager` in `package.json`)
 
 The npm package is `private` so it is not published. The source is MIT licensed.
 
 ## Develop
 
 ```sh
-corepack enable
-pnpm install
-pnpm dev
+bun install --frozen-lockfile
+bun run dev
 ```
 
 Dev and preview use the project base path: `http://localhost:5173/loopr/`.
@@ -38,7 +37,7 @@ Dev and preview use the project base path: `http://localhost:5173/loopr/`.
 `BASE_PATH` defaults to `/loopr` in `svelte.config.js`. It is read from the shell, not from `.env`. For a host-root custom domain:
 
 ```sh
-BASE_PATH= PUBLIC_SITE_ORIGIN=https://example.com pnpm build
+BASE_PATH= PUBLIC_SITE_ORIGIN=https://example.com bun run build
 ```
 
 Other public build settings live in `.env.example`. Copy that file to `.env` for local builds. Do not commit `.env`.
@@ -46,17 +45,17 @@ Other public build settings live in `.env.example`. Copy that file to `.env` for
 ## Verify
 
 ```sh
-pnpm check        # svelte-check + tsc
-pnpm test:unit    # vitest
-pnpm test:e2e     # functional, accessibility, responsive, and visual browser suite
-pnpm test:e2e:functional # browser checks except screenshot comparisons
-pnpm test:visual  # compare committed screenshots across desktop and mobile browsers
-pnpm validate     # types, lint, unit, UI, and visual tests
-pnpm build        # static output → build/
-pnpm preview      # serves build/ at http://127.0.0.1:4173/loopr/
+bun run check               # svelte-check + tsc
+bun run test:unit           # vitest
+bun run test:e2e            # functional, accessibility, responsive, and visual browser suite
+bun run test:e2e:functional # browser checks except screenshot comparisons
+bun run test:visual         # compare committed screenshots across desktop and mobile browsers
+bun run validate            # types, lint, unit, UI, and visual tests
+bun run build               # static output → build/
+bun run preview             # serves build/ at http://127.0.0.1:4173/loopr/
 ```
 
-The UI contract runs in desktop Chromium, Firefox, and WebKit, plus Pixel/Chrome and iPhone/WebKit profiles. WebKit is the repeatable CI proxy for Safari. Before changing the UI intentionally, refresh baselines on macOS with `pnpm test:visual:update`, then commit the images under `tests/e2e/__screenshots__`. CI compares them on the macOS 26 arm64 runner.
+The UI contract runs in desktop Chromium, Firefox, and WebKit, plus Pixel/Chrome and iPhone/WebKit profiles. WebKit is the repeatable CI proxy for Safari. Before changing the UI intentionally, refresh baselines with `bun run test:visual:update` on Linux (the CI platform) or via the `test.yml` update-snapshots dispatch, then commit the images under `tests/e2e/__screenshots__`. CI compares them on the `ubuntu-24.04` runner in `test.yml`.
 
 Playwright's WebKit build is not the Safari binary shipped by macOS. For a release check, run the suite locally on macOS and do a short pass in current Safari.
 
@@ -78,7 +77,7 @@ For the GitHub Pages deploy, add the same names as **repository variables** (Set
 
 ## Search
 
-`pnpm build` writes `robots.txt` and `sitemap.xml` into `build/` with absolute URLs:
+`bun run build` writes `robots.txt` and `sitemap.xml` into `build/` with absolute URLs:
 
 - [https://willcraig.github.io/loopr/robots.txt](https://willcraig.github.io/loopr/robots.txt)
 - [https://willcraig.github.io/loopr/sitemap.xml](https://willcraig.github.io/loopr/sitemap.xml)
