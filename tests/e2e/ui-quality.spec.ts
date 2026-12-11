@@ -9,6 +9,11 @@ async function loadSample(page: Page) {
 }
 
 async function expectNoSeriousViolations(page: Page, state: string) {
+	// Let CSS transitions finish first: scanning mid-fade (e.g. .btn-primary
+	// transitioning off its disabled colors) measures colors no state rests at.
+	await page.evaluate(() =>
+		Promise.allSettled(document.getAnimations().map((animation) => animation.finished))
+	);
 	const results = await new AxeBuilder({ page }).analyze();
 	const problems = results.violations
 		.filter(
