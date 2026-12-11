@@ -1,6 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { parseGpx, GpxParseError, NoTrackError, TooFewPointsError } from '$lib/gpx';
+import { parseGpx, serializeGpx, GpxParseError, NoTrackError, TooFewPointsError } from '$lib/gpx';
 import { fixture } from './fixtures';
+
+function gpxWithTrackPoints(points: string, waypoints = ''): string {
+	return `<?xml version="1.0"?>
+<gpx version="1.1" creator="x" xmlns="http://www.topografix.com/GPX/1/1">
+  ${waypoints}
+  <trk><trkseg>${points}</trkseg></trk>
+</gpx>`;
+}
+
+function trackPoint(lat: string, lon: string): string {
+	return `<trkpt lat="${lat}" lon="${lon}"/>`;
+}
+
+function parseError(xml: string): unknown {
+	try {
+		parseGpx(xml);
+	} catch (err) {
+		return err;
+	}
+	return undefined;
+}
 
 describe('parser', () => {
 	it('parses valid GPX with single track', () => {
@@ -82,5 +103,109 @@ describe('parser', () => {
 		const gpx = parseGpx(xml);
 		expect(gpx.tracks[0].points[0].ele).toBeUndefined();
 		expect(gpx.tracks[0].points[1].ele).toBeUndefined();
+	});
+
+	it('skips a trackpoint with lat="999" and keeps the surviving points in order', () => {
+		const gpx = parseGpx(
+			gpxWithTrackPoints(
+				`${trackPoint('0', '0')}${trackPoint('999', '0')}${trackPoint('1', '1')}${trackPoint('2', '2')}`
+			)
+		);
+		expect(gpx.tracks[0].points.map((p) => [p.lat, p.lon])).toEqual([
+			[0, 0],
+			[1, 1],
+			[2, 2]
+		]);
+		expect(serializeGpx(gpx, 'test')).not.toContain('999');
+	});
+
+	it('keeps boundary coordinates, including -0', () => {
+		const gpx = parseGpx(
+			gpxWithTrackPoints(
+				`${trackPoint('90', '180')}${trackPoint('-90', '-180')}${trackPoint('-0', '-0')}`
+			)
+		);
+		expect(gpx.tracks[0].points).toHaveLength(3);
+		expect(gpx.tracks[0].points[0]).toMatchObject({ lat: 90, lon: 180 });
+		expect(gpx.tracks[0].points[1]).toMatchObject({ lat: -90, lon: -180 });
+		expect(gpx.tracks[0].points[2].lat === 0).toBe(true);
+		expect(gpx.tracks[0].points[2].lon === 0).toBe(true);
+		expect(serializeGpx(gpx, 'test')).toContain('lat="0" lon="0"');
+	});
+
+	it('drops points just outside either bound on either attribute, without clamping', () => {
+		const outOfRange: Array<[string, string]> = [
+			['90.0000001', '0'],
+			['-90.0000001', '0'],
+			['0', '180.0000001'],
+			['0', '-180.0000001'],
+			['999', '0'],
+			['-999', '0'],
+			['0', '999'],
+			['0', '-999']
+		];
+		for (const [lat, lon] of outOfRange) {
+			const gpx = parseGpx(
+				gpxWithTrackPoints(`${trackPoint('0', '0')}${trackPoint(lat, lon)}${trackPoint('1', '1')}`)
+			);
+			expect(gpx.tracks[0].points.map((p) => [p.lat, p.lon])).toEqual([
+				[0, 0],
+				[1, 1]
+			]);
+			const serialized = serializeGpx(gpx, 'test');
+			if (lat !== '0') expect(serialized).not.toContain(`lat="${lat}"`);
+			if (lon !== '0') expect(serialized).not.toContain(`lon="${lon}"`);
+		}
+	});
+
+	it('throws TooFewPointsError with 0 kept when every point is out of range', () => {
+		const err = parseError(
+			gpxWithTrackPoints(`${trackPoint('999', '0')}${trackPoint('0', '-999')}`)
+		);
+		expect(err).toBeInstanceOf(TooFewPointsError);
+		expect((err as TooFewPointsError).pointCount).toBe(0);
+	});
+
+	it('throws TooFewPointsError with 1 kept when only one point is in range', () => {
+		const err = parseError(
+			gpxWithTrackPoints(
+				`${trackPoint('999', '0')}${trackPoint('1', '1')}${trackPoint('0', '999')}`
+			)
+		);
+		expect(err).toBeInstanceOf(TooFewPointsError);
+		expect((err as TooFewPointsError).pointCount).toBe(1);
+	});
+
+	it('drops out-of-range waypoints and keeps valid ones', () => {
+		const waypoints = `<wpt lat="999" lon="0"><name>Bad</name></wpt><wpt lat="41.15" lon="-0.12"><name>Good</name></wpt><wpt lat="0" lon="180.0000001"><name>AlsoBad</name></wpt>`;
+		const gpx = parseGpx(
+			gpxWithTrackPoints(`${trackPoint('0', '0')}${trackPoint('1', '1')}`, waypoints)
+		);
+		expect(gpx.waypoints).toHaveLength(1);
+		expect(gpx.waypoints[0].name).toBe('Good');
+		expect(gpx.waypoints[0].lat).toBeCloseTo(41.15, 4);
+		const serialized = serializeGpx(gpx, 'test');
+		expect(serialized).not.toContain('Bad');
+		expect(serialized).not.toContain('999');
+	});
+
+	it('returns an empty waypoint list when every waypoint is out of range', () => {
+		const waypoints = `<wpt lat="999" lon="0"><name>Bad</name></wpt><wpt lat="0" lon="-999"><name>AlsoBad</name></wpt>`;
+		const gpx = parseGpx(
+			gpxWithTrackPoints(`${trackPoint('0', '0')}${trackPoint('1', '1')}`, waypoints)
+		);
+		expect(gpx.waypoints).toEqual([]);
+		expect(gpx.tracks[0].points).toHaveLength(2);
+	});
+
+	it('drops trackpoints and waypoints with missing or non-finite coordinates', () => {
+		const waypoints = `<wpt lon="0"><name>MissingLat</name></wpt><wpt lat="NaN" lon="0"><name>Bad</name></wpt>`;
+		const points = `<trkpt lon="0"/>${trackPoint('NaN', '0')}${trackPoint('Infinity', '0')}${trackPoint('0', '')}${trackPoint('0', '0')}${trackPoint('1', '1')}`;
+		const gpx = parseGpx(gpxWithTrackPoints(points, waypoints));
+		expect(gpx.tracks[0].points.map((p) => [p.lat, p.lon])).toEqual([
+			[0, 0],
+			[1, 1]
+		]);
+		expect(gpx.waypoints).toEqual([]);
 	});
 });
