@@ -1,4 +1,4 @@
-import { GpxParseError, NoTrackError } from './errors';
+import { GpxParseError, NoTrackError, TooFewPointsError } from './errors';
 import type { DroppedTrack, Gpx, Route, Track, TrackPoint, Waypoint } from './types';
 
 const GPX_NS = 'http://www.topografix.com/GPX/1/1';
@@ -19,6 +19,9 @@ const GPX_NS = 'http://www.topografix.com/GPX/1/1';
  * @throws GpxParseError on malformed XML
  * @throws NoTrackError if there is no `<trk>` element, or every track
  *   has fewer than 2 points
+ * @throws TooFewPointsError when no track survives and coordinate
+ *   validation removed points from a track (the file had trackpoints,
+ *   but none enough in range to ride)
  */
 export function parseGpx(xml: string): Gpx {
 	const doc = new DOMParser().parseFromString(xml, 'application/xml');
@@ -31,9 +34,17 @@ export function parseGpx(xml: string): Gpx {
 		throw new GpxParseError('Root element is not <gpx>');
 	}
 
-	const allTracks = parseTracks(root);
+	const parsedTracks = parseTracks(root);
+	const allTracks = parsedTracks.map((entry) => entry.track);
 	const tracks = allTracks.filter((track) => track.points.length >= 2);
 	if (tracks.length === 0) {
+		// Distinguish "no usable track was ever there" from "the file had
+		// trackpoints but coordinate validation left too few": the first is
+		// NoTrackError, the second names the kept count via TooFewPointsError.
+		const filtered = parsedTracks.find((entry) => entry.rawPointCount > entry.track.points.length);
+		if (filtered) {
+			throw new TooFewPointsError(filtered.track.name ?? '', filtered.track.points.length);
+		}
 		throw new NoTrackError();
 	}
 	const droppedTracks: DroppedTrack[] = allTracks
@@ -53,18 +64,26 @@ export function parseGpx(xml: string): Gpx {
 	};
 }
 
-function parseTracks(root: Element): Track[] {
-	const out: Track[] = [];
+interface ParsedTrack {
+	track: Track;
+	/** Every `<trkpt>` seen, before coordinate validation drops any. */
+	rawPointCount: number;
+}
+
+function parseTracks(root: Element): ParsedTrack[] {
+	const out: ParsedTrack[] = [];
 	for (const trk of childrenByLocalName(root, 'trk')) {
 		const name = textOfFirstChild(trk, 'name');
 		const points: TrackPoint[] = [];
+		let rawPointCount = 0;
 		for (const seg of childrenByLocalName(trk, 'trkseg')) {
 			for (const pt of childrenByLocalName(seg, 'trkpt')) {
+				rawPointCount++;
 				const parsed = parseTrackPoint(pt);
 				if (parsed) points.push(parsed);
 			}
 		}
-		out.push(name ? { name, points } : { points });
+		out.push({ track: name ? { name, points } : { points }, rawPointCount });
 	}
 	return out;
 }
