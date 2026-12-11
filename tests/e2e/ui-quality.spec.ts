@@ -1,10 +1,47 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { resolve } from 'node:path';
 
-async function loadSample(page: import('@playwright/test').Page) {
+async function loadSample(page: Page) {
 	await page.goto('/loopr/');
 	await page.getByTestId('sample-button').click();
 	await expect(page.getByTestId('summary')).toBeVisible();
+}
+
+async function expectNoSeriousViolations(page: Page, state: string) {
+	// Let CSS transitions finish first: scanning mid-fade (e.g. .btn-primary
+	// transitioning off its disabled colors) measures colors no state rests at.
+	await page.evaluate(() =>
+		Promise.allSettled(document.getAnimations().map((animation) => animation.finished))
+	);
+	const results = await new AxeBuilder({ page }).analyze();
+	const problems = results.violations
+		.filter(
+			({ id, impact }) => id === 'color-contrast' || impact === 'serious' || impact === 'critical'
+		)
+		.map(
+			({ id, nodes }) =>
+				`${state}: ${id} (${nodes.map((node) => node.target.join(' ')).join('; ')})`
+		);
+	expect(problems).toEqual([]);
+}
+
+async function loadError(page: Page) {
+	await page.goto('/loopr/');
+	await page.locator('[data-testid="file-input"]').setInputFiles({
+		name: 'broken.gpx',
+		mimeType: 'application/gpx+xml',
+		buffer: Buffer.from('<gpx><unclosed></gpx>')
+	});
+	await expect(page.getByRole('alert')).toBeVisible();
+}
+
+async function loadPointToPoint(page: Page) {
+	await page.goto('/loopr/');
+	await page
+		.locator('[data-testid="file-input"]')
+		.setInputFiles(resolve('tests', 'fixtures', 'point_to_point.gpx'));
+	await expect(page.getByTestId('oab-callout')).toBeVisible();
 }
 
 test('the app and its essential assets are available without browser errors', async ({ page }) => {
@@ -54,21 +91,46 @@ test('the core UI journey works', async ({ page }) => {
 	await expect((await downloadPromise).suggestedFilename()).toBe('blue-ridge-sampler-x3.gpx');
 });
 
-test('the empty and populated screens have no serious accessibility violations', async ({
+test('the empty, loaded, error and point-to-point screens have no serious accessibility violations', async ({
 	page
 }) => {
-	await page.goto('/loopr/');
-	const empty = await new AxeBuilder({ page }).analyze();
-	expect(
-		empty.violations.filter(({ impact }) => impact === 'serious' || impact === 'critical')
-	).toEqual([]);
+	await page.emulateMedia({ colorScheme: 'light' });
 
-	await page.getByTestId('sample-button').click();
-	await expect(page.getByTestId('summary')).toBeVisible();
-	const populated = await new AxeBuilder({ page }).analyze();
-	expect(
-		populated.violations.filter(({ impact }) => impact === 'serious' || impact === 'critical')
-	).toEqual([]);
+	await page.goto('/loopr/');
+	await expect
+		.poll(() => page.evaluate(() => document.documentElement.getAttribute('data-dark')))
+		.toBeNull();
+	await expectNoSeriousViolations(page, 'empty (light)');
+
+	await loadError(page);
+	await expectNoSeriousViolations(page, 'error (light)');
+
+	await loadSample(page);
+	await expectNoSeriousViolations(page, 'loaded (light)');
+
+	await loadPointToPoint(page);
+	await expectNoSeriousViolations(page, 'point-to-point (light)');
+});
+
+test('the empty, loaded, error and point-to-point screens have no serious accessibility violations in dark', async ({
+	page
+}) => {
+	await page.emulateMedia({ colorScheme: 'dark' });
+
+	await page.goto('/loopr/');
+	await expect
+		.poll(() => page.evaluate(() => document.documentElement.getAttribute('data-dark')))
+		.toBe('1');
+	await expectNoSeriousViolations(page, 'empty (dark)');
+
+	await loadError(page);
+	await expectNoSeriousViolations(page, 'error (dark)');
+
+	await loadSample(page);
+	await expectNoSeriousViolations(page, 'loaded (dark)');
+
+	await loadPointToPoint(page);
+	await expectNoSeriousViolations(page, 'point-to-point (dark)');
 });
 
 test('keyboard activation works for the primary controls', async ({ page }) => {

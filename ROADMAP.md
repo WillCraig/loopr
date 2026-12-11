@@ -28,7 +28,7 @@ The homepage is one page: drop a route, optionally add a commute, choose how lon
 - Optional commute. A second drop zone prepends the commute's first track and appends that track reversed. A commute that meets the loop stitches silently. A backwards commute offers a flip that swaps the climb out with the climb back. A commute that misses the loop keeps the download off until the rider confirms the jump, showing the gap in current units. If the commute alone already meets the target, the rider can save the commute by itself.
 - **A dense recording can be thinned.** A point target runs Douglas-Peucker on the chosen track before repeat, reports how far the furthest removed point sat from the new line, and draws the simplified line over the original. The download stays off until the stitch fits under 50,000 points.
 - **The start of a closed loop can be moved.** Drag along the drawn loop or type a distance from the current start. Lap markers, the commute join, and the direction all follow the new seam, and total loop distance does not change.
-- The review card shows the ride name, total distance, distance per lap, gain, loss, max grade, and laps. Max grade is the steepest slope over any window of at least 100 m on the file that will be saved, commute included. The lap count is inferred by counting points that share the first point's coordinates, so a lollipop or a file that already holds several laps divides the review by the wrong number; #38 tracks that.
+- The review card shows the ride name, total distance, distance per lap, gain, loss, max grade, and laps. Max grade is the steepest slope over any window of at least 100 m on the file that will be saved, commute included. The lap count is verified, not counted: the track must partition into exact copies of one seed lap (within the seam tolerance, elevation ignored) before it counts as repeated, so a lollipop is one lap and a file that already holds several exact laps is reduced to its seed lap — with a note saying so — before it is repeated. A recording whose laps jitter beyond the tolerance stays one whole-track lap, which keeps the card and the file describing the same ride.
 - **The line that will be downloaded is drawn** as an SVG fitted to the track's own bounds: no tile server, no account, commute and home styled apart, lap pins and the turnaround marked, the steepest 100 m window highlighted, and an elevation profile under it that says "No elevation in this file" when there is none. Changing laps, out-and-back, commute, reverse, start, or the chosen track redraws it. The drawn point count equals the downloaded track's point count.
 - Download builds the GPX in the browser and saves it locally. The name is the original stem plus `-x{n}`, `-out-and-back`, `-reversed`, `-with-commute`, or `-commute-only` as applicable.
 
@@ -68,16 +68,14 @@ Automated checks cover the stitch math, the out-and-back and commute downloads, 
 
 Ranked, with the issue that carries the evidence and the reproduction. These are the reasons the file cannot yet be trusted at the point counts the page advertises.
 
-1. **Make the lap count tell the truth** (#38). `detectLaps()` counts coordinate matches, so a lollipop or a pre-recorded multi-lap file divides the review by the wrong number and the card under-reports the ride that is saved.
-2. **Fix the GPX element order** (#39). `<rte>` is written after `<trk>`, against the GPX 1.1 sequence, so a strict consumer can reject any file that arrived with a route. Three lines, a release blocker.
-3. **Make every control keyboard operable** (#40). The custom checkboxes are `display: none` with no focus style on their box, so markers, reverse, and every jump confirmation are unreachable by Tab; the `role="radio"` groups ignore arrow keys.
-4. **Skip tracks that cannot be used** (#41). One single-point or empty `<trk>`, common in Garmin course exports and resumed recordings, rejects a file that contains a perfectly good loop.
-5. **Keep the review responsive on big files** (#42). The page recomputes the whole line four to six times per keystroke: 2.5 s to answer a lap change at 10,000 points, 72 s to report that a 60,000-point file is over budget.
-6. **Reset every confirmation when the ride changes** (#43). A confirmed commute jump survives loading a different loop, so a file can be written with a teleport the rider approved against another route.
-7. **Space lap markers from the loop, not from a constant** (#45). A 390 m loop at 100 laps writes 100 lap waypoints onto 26 coordinates, so a head unit shows a quarter of them.
-8. **Validate coordinates at the door** (#44). Only `Number.isFinite` is checked; `lat="999"` is accepted and turns the review into a 16,880-mile ride with no warning.
-9. **Close the two contrast failures** (#46). Small mono text on the tinted surfaces lands at 4.07:1 and 4.19:1, and the axe suite never scans those states.
-10. **Make the README and the repo agree on a package manager** (#47). The README says pnpm, there is no pnpm lockfile, and CI, deploy, and every script use Bun, so a contributor installs a different dependency graph than CI tested.
+1. **Fix the GPX element order** (#39). `<rte>` is written after `<trk>`, against the GPX 1.1 sequence, so a strict consumer can reject any file that arrived with a route. Three lines, a release blocker.
+2. **Make every control keyboard operable** (#40). The custom checkboxes are `display: none` with no focus style on their box, so markers, reverse, and every jump confirmation are unreachable by Tab; the `role="radio"` groups ignore arrow keys.
+3. **Skip tracks that cannot be used** (#41). One single-point or empty `<trk>`, common in Garmin course exports and resumed recordings, rejects a file that contains a perfectly good loop.
+4. **Keep the review responsive on big files** (#42). The page recomputes the whole line four to six times per keystroke: 2.5 s to answer a lap change at 10,000 points, 72 s to report that a 60,000-point file is over budget.
+5. **Reset every confirmation when the ride changes** (#43). A confirmed commute jump survives loading a different loop, so a file can be written with a teleport the rider approved against another route.
+6. **Space lap markers from the loop, not from a constant** (#45). A 390 m loop at 100 laps writes 100 lap waypoints onto 26 coordinates, so a head unit shows a quarter of them.
+7. **Validate coordinates at the door** (#44). Only `Number.isFinite` is checked; `lat="999"` is accepted and turns the review into a 16,880-mile ride with no warning.
+8. **Close the two contrast failures** (#46). Small mono text on the tinted surfaces lands at 4.07:1 and 4.19:1, and the axe suite never scans those states.
 
 ## Next
 

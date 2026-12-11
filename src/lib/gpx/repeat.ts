@@ -16,6 +16,11 @@ const LAP_PIN_STEP_M = 15;
  * so the second-through-Nth lap reuse the original points array starting at
  * index 1. (m points repeated N times → N·(m−1)+1 output points.)
  *
+ * The repeat unit is the input track exactly as given, whole and untrimmed.
+ * Callers holding a file that already contains several recorded laps should
+ * reduce it to one lap first (see `extractSingleLap`) if they mean to repeat
+ * a single lap.
+ *
  * @throws LapCapExceededError when `minDistance` mode would require more than
  *   {@link MAX_LAPS} laps. Count mode is the caller's responsibility — the UI
  *   caps its input at 100 already.

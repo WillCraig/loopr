@@ -27,9 +27,12 @@
 				/>
 				<span class="track-choice-name">{track.name}</span>
 				<span class="track-choice-meta">
-					{fmtDistance(track.distanceMeters, units)}
-					{distUnit(units)} · {fmtElev(track.gainMeters, units)}
-					{elevUnit(units)} gain · {track.pointCount.toLocaleString()} points
+					{#if track.distanceMeters !== null && track.gainMeters !== null}
+						{fmtDistance(track.distanceMeters, units)}
+						{distUnit(units)} · {fmtElev(track.gainMeters, units)}
+						{elevUnit(units)} gain ·
+					{/if}
+					{track.pointCount.toLocaleString()} points
 				</span>
 			</label>
 		{/each}
