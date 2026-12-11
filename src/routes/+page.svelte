@@ -26,7 +26,7 @@
 		suggestedRideName,
 		withOnlyTrack
 	} from '$lib/gpx';
-	import type { DownloadPlan, Gpx, Units } from '$lib/gpx';
+	import type { DownloadPlan, Gpx, TrackPoint, Units } from '$lib/gpx';
 	import { safeFilename } from '$lib/format';
 	import { SAMPLE_FILENAME, sampleGpxText } from '$lib/sample';
 	import {
@@ -84,9 +84,12 @@
 	/** True when the rider chose the commute by itself instead of keeping one lap. */
 	let commuteOnly = $state(false);
 	let selectedTrackIndex = $state(0);
-	let commuteFlipped = $state(false);
-	let commuteGapConfirmed = $state(false);
-	let oneWayJumpConfirmed = $state(false);
+	/** Identity of the join each confirmation approved (keys below `rawJoin`).
+	 *  Null means not confirmed. The loop/commute change handlers also clear
+	 *  these, so a confirmation cannot resurrect when switching back. */
+	let commuteFlippedFor = $state<string | null>(null);
+	let commuteGapConfirmedFor = $state<string | null>(null);
+	let oneWayJumpConfirmedFor = $state<string | null>(null);
 	let reversed = $state(false);
 	/** Point count the chosen track is thinned toward. Null keeps every point. */
 	let pointTarget = $state<number | null>(null);
@@ -286,6 +289,49 @@
 		if (!loop || !commute) return null;
 		return commuteJoin(loop, commute);
 	});
+	function pointKey(point: TrackPoint | undefined): string {
+		return point ? `${point.lat},${point.lon}` : '';
+	}
+
+	// A confirmation counts only for the exact join it approved. Keys use the
+	// endpoints `commuteJoin` reads (loop start + commute ends), never the
+	// gap distance alone, so thinning (which preserves endpoints), a units
+	// toggle, or reversing a closed loop does not spuriously clear one.
+	const commuteGapKey = $derived.by(() => {
+		if (rawJoin?.kind !== 'gap') return null;
+		const loopStart = effectiveGpx?.tracks[0]?.points[0];
+		const commutePoints = activeCommute?.tracks[0]?.points ?? [];
+		const commuteEnd = commutePoints[commutePoints.length - 1];
+		if (!loopStart || !commuteEnd) return null;
+		return `gap:${pointKey(loopStart)}:${pointKey(commuteEnd)}`;
+	});
+	const commuteFlipKey = $derived.by(() => {
+		if (rawJoin?.kind !== 'flip') return null;
+		const loopStart = effectiveGpx?.tracks[0]?.points[0];
+		const commutePoints = activeCommute?.tracks[0]?.points ?? [];
+		const commuteStart = commutePoints[0];
+		const commuteEnd = commutePoints[commutePoints.length - 1];
+		if (!loopStart || !commuteStart || !commuteEnd) return null;
+		return `flip:${pointKey(loopStart)}:${pointKey(commuteStart)}:${pointKey(commuteEnd)}`;
+	});
+	const commuteGapConfirmed = $derived(
+		commuteGapConfirmedFor !== null && commuteGapConfirmedFor === commuteGapKey
+	);
+	const commuteFlipped = $derived(
+		commuteFlippedFor !== null && commuteFlippedFor === commuteFlipKey
+	);
+	/** Ordered first/last of the directed track: reversing a one-way route
+	 *  swaps them, so its key changes; out-and-back toggling leaves it alone. */
+	const oneWayJumpKey = $derived.by(() => {
+		const points = directedGpx?.tracks[0]?.points ?? [];
+		const first = points[0];
+		const last = points[points.length - 1];
+		if (!first || !last) return null;
+		return `${pointKey(first)}:${pointKey(last)}`;
+	});
+	const oneWayJumpConfirmed = $derived(
+		oneWayJumpConfirmedFor !== null && oneWayJumpConfirmedFor === oneWayJumpKey
+	);
 	const commuteForRide = $derived(
 		activeCommute && rawJoin?.kind === 'flip' && commuteFlipped
 			? reverseCommute(activeCommute)
@@ -508,7 +554,9 @@
 		reversed = false;
 		pointTarget = null;
 		startMeters = 0;
-		oneWayJumpConfirmed = false;
+		commuteFlippedFor = null;
+		commuteGapConfirmedFor = null;
+		oneWayJumpConfirmedFor = null;
 		applyOutAndBackDefaults(withOnlyTrack(result.gpx, 0));
 	}
 
@@ -533,7 +581,9 @@
 			reversed = false;
 			pointTarget = null;
 			startMeters = 0;
-			oneWayJumpConfirmed = false;
+			commuteFlippedFor = null;
+			commuteGapConfirmedFor = null;
+			oneWayJumpConfirmedFor = null;
 			applyOutAndBackDefaults(withOnlyTrack(parsed, 0));
 		} catch (e) {
 			error = errorFor(e, SAMPLE_FILENAME);
@@ -553,7 +603,9 @@
 		pointTarget = null;
 		startMeters = 0;
 		selectedTrackIndex = 0;
-		oneWayJumpConfirmed = false;
+		commuteFlippedFor = null;
+		commuteGapConfirmedFor = null;
+		oneWayJumpConfirmedFor = null;
 	}
 
 	function handleTrackSelect(index: number) {
@@ -561,7 +613,9 @@
 		reversed = false;
 		pointTarget = null;
 		startMeters = 0;
-		oneWayJumpConfirmed = false;
+		commuteFlippedFor = null;
+		commuteGapConfirmedFor = null;
+		oneWayJumpConfirmedFor = null;
 		if (!parsed) return;
 		applyOutAndBackDefaults(withOnlyTrack(parsed, index));
 	}
@@ -592,8 +646,8 @@
 		}
 		if (next === startMeters) return;
 		startMeters = next;
-		commuteFlipped = false;
-		commuteGapConfirmed = false;
+		commuteFlippedFor = null;
+		commuteGapConfirmedFor = null;
 	}
 
 	/** Reverse changes which point is the start of an open route, so a jump
@@ -605,10 +659,10 @@
 		reversed = on;
 		const after = (on && current ? reverseLoop(current) : current)?.tracks[0]?.points[0];
 		const startMoved = before?.lat !== after?.lat || before?.lon !== after?.lon;
-		oneWayJumpConfirmed = false;
+		oneWayJumpConfirmedFor = null;
 		if (startMoved) {
-			commuteFlipped = false;
-			commuteGapConfirmed = false;
+			commuteFlippedFor = null;
+			commuteGapConfirmedFor = null;
 		}
 	}
 
@@ -617,8 +671,8 @@
 		commuteLoading = true;
 		commuteParsed = null;
 		commuteFilename = '';
-		commuteFlipped = false;
-		commuteGapConfirmed = false;
+		commuteFlippedFor = null;
+		commuteGapConfirmedFor = null;
 		const result = await parseOne(file);
 		commuteLoading = false;
 		if ('error' in result) {
@@ -633,8 +687,8 @@
 		commuteParsed = null;
 		commuteFilename = '';
 		commuteError = null;
-		commuteFlipped = false;
-		commuteGapConfirmed = false;
+		commuteFlippedFor = null;
+		commuteGapConfirmedFor = null;
 	}
 
 	// ── Download ────────────────────────────────────────────────────────────
@@ -753,7 +807,10 @@
 						type="checkbox"
 						checked={oneWayJumpConfirmed}
 						data-testid="one-way-confirm-check"
-						onchange={(e) => (oneWayJumpConfirmed = (e.currentTarget as HTMLInputElement).checked)}
+						onchange={(e) =>
+							(oneWayJumpConfirmedFor = (e.currentTarget as HTMLInputElement).checked
+								? oneWayJumpKey
+								: null)}
 					/>
 					<span class="box"></span>
 					<span class="check-body">
@@ -829,8 +886,8 @@
 							{units}
 							flipped={commuteFlipped}
 							confirmed={commuteGapConfirmed}
-							onFlip={(v) => (commuteFlipped = v)}
-							onConfirm={(v) => (commuteGapConfirmed = v)}
+							onFlip={(v) => (commuteFlippedFor = v ? commuteFlipKey : null)}
+							onConfirm={(v) => (commuteGapConfirmedFor = v ? commuteGapKey : null)}
 						/>
 					{/if}
 				{/if}
