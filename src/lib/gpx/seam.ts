@@ -11,6 +11,90 @@ export function loopIsClosed(points: TrackPoint[]): boolean {
 	return points.length >= 3 && first !== undefined && last !== undefined && samePoint(first, last);
 }
 
+/** The single lap a track is made of, and how many times the track repeats it. */
+export interface LapSeed {
+	laps: number;
+	points: TrackPoint[];
+}
+
+/**
+ * Find the one lap a track repeats, if it verifiably repeats at all.
+ *
+ * A candidate stride is a later point that coincides with the first point
+ * ({@link samePoint} tolerance, not exact equality) and continues the same
+ * way (`pts[stride + 1]` coincides with `pts[1]`). One coinciding point is
+ * not enough — a lollipop returns to its start and turns elsewhere — so the
+ * whole track must partition into exact copies of the candidate seed, in
+ * the layout `repeat()` writes: a closed seed (`pts[0..stride]`, seams
+ * shared, length `k·stride + 1`) or an open seed (`pts[0..stride−1]`, no
+ * shared point, length `k·stride`). Elevation is ignored when matching, so
+ * recorded laps that differ only in elevation still verify. The smallest
+ * verified stride wins.
+ *
+ * Anything that does not verify — a single lollipop, a figure-of-eight, a
+ * partial final lap, or seams jittered beyond the tolerance — reports one
+ * lap over the whole track. That is the safe direction: the whole track is
+ * the repeat unit, so the review and the download stay the same ride.
+ */
+export function lapSeed(points: TrackPoint[]): LapSeed {
+	const whole = (): LapSeed => ({ laps: 1, points: points.map(clonePoint) });
+	if (points.length < 4) return whole();
+	const first = points[0];
+	const second = points[1];
+	if (!first || !second) return whole();
+
+	for (let stride = 2; stride + 1 < points.length; stride++) {
+		const seam = points[stride];
+		const after = points[stride + 1];
+		if (!seam || !after || !samePoint(seam, first) || !samePoint(after, second)) continue;
+
+		// Closed seed pts[0..stride] with shared seams: length is k·stride + 1.
+		if ((points.length - 1) % stride === 0) {
+			const laps = (points.length - 1) / stride;
+			if (laps >= 2 && partitionsInto(points, stride)) {
+				return { laps, points: points.slice(0, stride + 1).map(clonePoint) };
+			}
+		}
+		// Open seed pts[0..stride−1] with no shared point: length is
+		// k·stride. A seed whose last point is its start would be laid out
+		// closed by repeat(), so it cannot verify as open.
+		const seedLast = points[stride - 1];
+		if (seedLast && !samePoint(seedLast, first) && points.length % stride === 0) {
+			const laps = points.length / stride;
+			if (laps >= 2 && partitionsInto(points, stride)) {
+				return { laps, points: points.slice(0, stride).map(clonePoint) };
+			}
+		}
+	}
+	return whole();
+}
+
+function partitionsInto(points: TrackPoint[], stride: number): boolean {
+	for (let i = stride; i < points.length; i++) {
+		const point = points[i];
+		const seed = points[i % stride];
+		if (!point || !seed || !samePoint(point, seed)) return false;
+	}
+	return true;
+}
+
+/**
+ * Every track reduced to its single seed lap (see {@link lapSeed}); tracks
+ * that do not verifiably repeat pass through unchanged. Waypoints, routes,
+ * and metadata are carried through like {@link rotateLoop}.
+ */
+export function extractSingleLap(gpx: Gpx): Gpx {
+	return {
+		tracks: gpx.tracks.map((track) => ({
+			name: track.name,
+			points: lapSeed(track.points).points
+		})),
+		waypoints: gpx.waypoints.map((wpt) => ({ ...wpt })),
+		routes: gpx.routes.map((route) => ({ rawXml: route.rawXml })),
+		metadata: gpx.metadata ? { ...gpx.metadata } : undefined
+	};
+}
+
 /**
  * Distance from the first point to the closest place on the line, measured
  * along the line. `gap` is the distance in the same units as `project`, so a

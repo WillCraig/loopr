@@ -1,6 +1,7 @@
 import { elevationStats } from './elevation';
 import { haversine } from './geo';
 import { steepestWindow } from './grade';
+import { lapSeed } from './seam';
 import type {
 	CommuteMetersSummary,
 	CommuteSummary,
@@ -20,9 +21,12 @@ const M_PER_FT = 0.3048;
  * Compute a {@link Summary} of `gpx` in the requested display units.
  *
  * The "laps" count is inferred from the track structure: a track produced by
- * {@link repeat} ends with N copies of its seed loop, so we detect repeats by
- * comparing the first point's coordinates against later points. Tracks that
- * don't loop (or weren't repeated) report `laps = 1`.
+ * {@link repeat} is N exact copies of its seed lap, so {@link lapSeed}
+ * verifies that whole partition (returning to the start and continuing the
+ * same way is not enough on its own — a lollipop does that mid-lap). Tracks
+ * that do not verifiably repeat report `laps = 1` over the whole track, and
+ * `distancePerLap` is the seed segment's own length rather than
+ * `totalDistance / laps`, so near-seam steps are not smeared across laps.
  *
  * - Distance uses the 2D haversine sum between consecutive points.
  * - Elevation gain/loss sums positive/negative deltas on steps whose two ends
@@ -59,7 +63,7 @@ export function trackSummaryInUnits(track: TrackMetersSummary, units: Units): Tr
 	return {
 		name: track.name,
 		laps: track.laps,
-		distancePerLap: distanceInUnits(track.totalMeters / track.laps, units),
+		distancePerLap: distanceInUnits(track.seedMeters, units),
 		totalDistance: distanceInUnits(track.totalMeters, units),
 		elevationGain: elevationInUnits(track.gainMeters, units),
 		elevationLoss: elevationInUnits(track.lossMeters, units),
@@ -107,17 +111,24 @@ export function summarizeTrackMeters(track: {
 	points: TrackPoint[];
 }): TrackMetersSummary {
 	const pts = track.points;
-	const laps = detectLaps(pts);
+	const seed = lapSeed(pts);
 	let totalMeters = 0;
 
 	for (let i = 1; i < pts.length; i++) {
 		totalMeters += haversine(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon);
 	}
+	let seedMeters = 0;
+	for (let i = 1; i < seed.points.length; i++) {
+		const prev = seed.points[i - 1];
+		const next = seed.points[i];
+		if (prev && next) seedMeters += haversine(prev.lat, prev.lon, next.lat, next.lon);
+	}
 	const climb = elevationStats(pts);
 
 	return {
 		name: track.name ?? '',
-		laps,
+		laps: seed.laps,
+		seedMeters,
 		totalMeters,
 		gainMeters: climb.gainMeters,
 		lossMeters: climb.lossMeters,
@@ -126,16 +137,6 @@ export function summarizeTrackMeters(track: {
 		unknownMeters: climb.unknownMeters,
 		maxGradientPct: maxGradientPct(pts)
 	};
-}
-
-function detectLaps(pts: { lat: number; lon: number }[]): number {
-	if (pts.length < 2) return 1;
-	const first = pts[0];
-	let seams = 0;
-	for (let i = 1; i < pts.length; i++) {
-		if (pts[i].lat === first.lat && pts[i].lon === first.lon) seams++;
-	}
-	return seams > 0 ? seams : 1;
 }
 
 /** Steepest absolute grade, in percent, across any window of at least 100 m. */

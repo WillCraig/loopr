@@ -8,9 +8,11 @@
 		commuteCoversTarget,
 		commuteJoin,
 		downloadSuffix,
+		extractSingleLap,
 		fileMaxGradientPct,
 		gpxIsPointToPoint,
 		isPointToPoint,
+		lapSeed,
 		listTracks,
 		loopIsClosed,
 		outAndBack,
@@ -107,26 +109,37 @@
 	const trackListings = $derived(parsed && parsed.tracks.length > 1 ? listTracks(parsed) : []);
 	/** The one track the review, the lap target, and the download describe. */
 	const chosenGpx = $derived(parsed ? withOnlyTrack(parsed, trackIndex) : null);
+	/**
+	 * The chosen track reduced to one lap when it verifiably repeats a seed.
+	 * Everything downstream (simplify, start, direction, out-and-back, review,
+	 * download) sees this single-lap unit; the raw `chosenGpx` above still
+	 * describes the file as dropped for the loaded summary and track list.
+	 */
+	const seededGpx = $derived(chosenGpx ? extractSingleLap(chosenGpx) : null);
+	/** Laps already recorded in the chosen track, when it verifiably repeats. */
+	const detectedSourceLaps = $derived(
+		chosenGpx ? lapSeed(chosenGpx.tracks[0]?.points ?? []).laps : 1
+	);
 
 	// ── Thin, then start, then direction, then out-and-back ─────────────────
 	let outAndBackOn = $state(false);
-	const sourcePointCount = $derived(chosenGpx?.tracks[0]?.points.length ?? 0);
-	/** The chosen track after an optional simplify, before the start moves. */
+	const sourcePointCount = $derived(seededGpx?.tracks[0]?.points.length ?? 0);
+	/** The seeded track after an optional simplify, before the start moves. */
 	const thinned = $derived.by(() => {
-		const track = chosenGpx?.tracks[0];
-		if (!chosenGpx || !track || pointTarget === null || !(pointTarget < track.points.length)) {
-			return { gpx: chosenGpx, toleranceMeters: 0 };
+		const track = seededGpx?.tracks[0];
+		if (!seededGpx || !track || pointTarget === null || !(pointTarget < track.points.length)) {
+			return { gpx: seededGpx, toleranceMeters: 0 };
 		}
 		const result = simplifyTrack(track.points, pointTarget);
 		return {
 			gpx: {
-				...chosenGpx,
+				...seededGpx,
 				tracks: [{ name: track.name, points: result.points }]
 			},
 			toleranceMeters: result.toleranceMeters
 		};
 	});
-	const simplifyActive = $derived(thinned.gpx !== chosenGpx);
+	const simplifyActive = $derived(thinned.gpx !== seededGpx);
 	const closedLoop = $derived(loopIsClosed(thinned.gpx?.tracks[0]?.points ?? []));
 	/** Thinned, seam moved, then reversed. Reverse keeps the new start. */
 	const directedGpx = $derived.by(() => {
@@ -137,8 +150,8 @@
 	});
 	/** The same direction and shape as the ride, before points were removed. */
 	const originalLine = $derived.by(() => {
-		if (!simplifyActive || !chosenGpx) return null;
-		const shifted = closedLoop && startMeters > 0 ? rotateLoop(chosenGpx, startMeters) : chosenGpx;
+		if (!simplifyActive || !seededGpx) return null;
+		const shifted = closedLoop && startMeters > 0 ? rotateLoop(seededGpx, startMeters) : seededGpx;
 		const directed = reversed ? reverseLoop(shifted) : shifted;
 		const shaped = oabActive ? outAndBack(directed, { turnaround: false }) : directed;
 		return shaped.tracks[0]?.points ?? null;
@@ -598,9 +611,10 @@
 	}
 
 	/** P2P routes default to out-and-back with a single lap — the zero-click
-	 *  correct result. (Repeating a raw A-B teleports from B back to A.) */
+	 *  correct result. (Repeating a raw A-B teleports from B back to A.)
+	 *  Classified on the seeded lap the pipeline will actually repeat. */
 	function applyOutAndBackDefaults(gpx: Gpx) {
-		const p2p = gpxIsPointToPoint(gpx);
+		const p2p = gpxIsPointToPoint(extractSingleLap(gpx));
 		outAndBackOn = p2p;
 		if (p2p) laps = 1;
 	}
@@ -691,7 +705,7 @@
 	 *  the rider already confirmed has to be checked again. A closed loop
 	 *  keeps its start, and the commute's own flip is left alone. */
 	function handleReverse(on: boolean) {
-		const current = chosenGpx;
+		const current = seededGpx;
 		const before = (reversed && current ? reverseLoop(current) : current)?.tracks[0]?.points[0];
 		reversed = on;
 		const after = (on && current ? reverseLoop(current) : current)?.tracks[0]?.points[0];
@@ -815,6 +829,12 @@
 					{units}
 					onSelect={handleTrackSelect}
 				/>
+			{/if}
+			{#if parsed && detectedSourceLaps > 1}
+				<p class="commute-hint seed-note" data-testid="seed-laps-note">
+					This file already holds {detectedSourceLaps} laps of the same loop. loopr repeats one lap of
+					it — choose how many below.
+				</p>
 			{/if}
 			{#if parsed}
 				<label class="check reverse-loop" data-testid="reverse-loop">

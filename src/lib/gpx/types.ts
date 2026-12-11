@@ -111,13 +111,15 @@ export interface CommuteSummary {
 
 /**
  * Unit-neutral per-track geometry, in meters. Nothing here depends on the
- * rider's lap count or display units (`distancePerLap` is `totalMeters / laps`
- * with the detected lap count), so one computation can feed every consumer
- * and unit conversion happens at the edge.
+ * rider's lap count or display units (`distancePerLap` is the verified seed
+ * lap's own length, `seedMeters`, not `totalMeters / laps`), so one
+ * computation can feed every consumer and unit conversion happens at the edge.
  */
 export interface TrackMetersSummary {
 	name: string;
 	laps: number;
+	/** Length of the one verified seed lap, in meters. */
+	seedMeters: number;
 	totalMeters: number;
 	gainMeters: number;
 	lossMeters: number;
