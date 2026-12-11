@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { fmtDistance, distUnit } from '$lib/format';
 	import type { Units } from '$lib/gpx';
+	import { handleRadiogroupKeydown } from '$lib/radiogroup';
 
 	interface Props {
 		/** Distance between the route's start and end. */
@@ -26,12 +27,19 @@
 				Ride it out and back? loopr retraces the same path in reverse so you finish where you began.
 			</p>
 		</div>
-		<div class="lap-mode lap-mode--seg oab-toggle" role="radiogroup" aria-label="Out and back">
+		<!-- svelte-ignore a11y_interactive_supports_focus -->
+		<div
+			class="lap-mode lap-mode--seg oab-toggle"
+			role="radiogroup"
+			aria-label="Out and back"
+			onkeydown={(e) => handleRadiogroupKeydown(e, (i) => onToggle(i === 0))}
+		>
 			<button
 				type="button"
 				data-on={on ? '1' : '0'}
 				role="radio"
 				aria-checked={on}
+				tabindex={on ? 0 : -1}
 				data-testid="oab-on"
 				onclick={() => onToggle(true)}>Out &amp; back</button
 			>
@@ -40,6 +48,7 @@
 				data-on={!on ? '1' : '0'}
 				role="radio"
 				aria-checked={!on}
+				tabindex={!on ? 0 : -1}
 				data-testid="oab-off"
 				onclick={() => onToggle(false)}>One way</button
 			>
