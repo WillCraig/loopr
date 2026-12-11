@@ -1,5 +1,5 @@
-import { GpxParseError, NoTrackError, TooFewPointsError } from './errors';
-import type { Gpx, Route, Track, TrackPoint, Waypoint } from './types';
+import { GpxParseError, NoTrackError } from './errors';
+import type { DroppedTrack, Gpx, Route, Track, TrackPoint, Waypoint } from './types';
 
 const GPX_NS = 'http://www.topografix.com/GPX/1/1';
 
@@ -11,9 +11,14 @@ const GPX_NS = 'http://www.topografix.com/GPX/1/1';
  * `<time>` elements are intentionally never extracted — loopr produces routes,
  * not rides, so carrying time data forward would be misleading.
  *
+ * Tracks with fewer than 2 points are dropped (and reported on
+ * `Gpx.droppedTracks`) rather than rejecting the whole file, so one
+ * unusable track — a course point, an empty segment after a pause —
+ * never hides a good loop alongside it.
+ *
  * @throws GpxParseError on malformed XML
- * @throws NoTrackError if there is no `<trk>` element
- * @throws TooFewPointsError if any track has fewer than 2 points
+ * @throws NoTrackError if there is no `<trk>` element, or every track
+ *   has fewer than 2 points
  */
 export function parseGpx(xml: string): Gpx {
 	const doc = new DOMParser().parseFromString(xml, 'application/xml');
@@ -26,21 +31,25 @@ export function parseGpx(xml: string): Gpx {
 		throw new GpxParseError('Root element is not <gpx>');
 	}
 
-	const tracks = parseTracks(root);
+	const allTracks = parseTracks(root);
+	const tracks = allTracks.filter((track) => track.points.length >= 2);
 	if (tracks.length === 0) {
 		throw new NoTrackError();
 	}
-	for (const track of tracks) {
-		if (track.points.length < 2) {
-			throw new TooFewPointsError(track.name ?? '', track.points.length);
-		}
-	}
+	const droppedTracks: DroppedTrack[] = allTracks
+		.filter((track) => track.points.length < 2)
+		.map((track) =>
+			track.name
+				? { name: track.name, pointCount: track.points.length }
+				: { pointCount: track.points.length }
+		);
 
 	return {
 		tracks,
 		waypoints: parseWaypoints(root),
 		routes: parseRoutes(root),
-		metadata: parseMetadata(root)
+		metadata: parseMetadata(root),
+		...(droppedTracks.length > 0 ? { droppedTracks } : {})
 	};
 }
 

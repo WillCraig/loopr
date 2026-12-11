@@ -118,6 +118,19 @@ test('uploading no_track.gpx shows the "no track" error inline', async ({ page }
 	await expect(page.getByRole('alert')).toContainText(/no track/i);
 });
 
+test('uploading a GPX whose only track has one point shows the "no track" error inline', async ({
+	page
+}) => {
+	await page.goto('/loopr/');
+	await page.locator('[data-testid="file-input"]').setInputFiles({
+		name: 'single_point.gpx',
+		mimeType: 'application/gpx+xml',
+		buffer: gpxBuffer('single_point')
+	});
+	await expect(page.getByRole('alert')).toContainText(/no track/i);
+	await expect(page.getByTestId('dropped-tracks-notice')).toHaveCount(0);
+});
+
 test('uploading malformed GPX shows the parse error inline', async ({ page }) => {
 	await page.goto('/loopr/');
 	await page.locator('[data-testid="file-input"]').setInputFiles({

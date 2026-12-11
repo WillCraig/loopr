@@ -1110,6 +1110,9 @@ input {
 	color: var(--ink-3);
 	margin: 0;
 }
+.dropped-tracks-note {
+	margin-top: 12px;
+}
 .climb-note,
 .summary-note {
 	margin-top: 10px;

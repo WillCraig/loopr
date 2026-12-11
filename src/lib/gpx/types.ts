@@ -37,12 +37,22 @@ export interface Route {
 	rawXml: string;
 }
 
+/** A track the parser dropped because it had fewer than two points. Kept so
+ *  the UI can name what was ignored instead of discarding it silently. */
+export interface DroppedTrack {
+	name?: string;
+	pointCount: number;
+}
+
 /** Root document shape. */
 export interface Gpx {
 	tracks: Track[];
 	waypoints: Waypoint[];
 	routes: Route[];
 	metadata?: { name?: string; creator?: string };
+	/** Tracks omitted for having fewer than two points. Present only when at
+	 *  least one was dropped; never serialized. */
+	droppedTracks?: DroppedTrack[];
 }
 
 export type Units = 'mi' | 'km';
