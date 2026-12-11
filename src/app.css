@@ -9,7 +9,7 @@
 	--surface: #f4eedb;
 	--ink: #1a1814;
 	--ink-2: #4d4439;
-	--ink-3: #6d6458;
+	--ink-3: #60574c;
 	--ink-4: #b0a695;
 	--rule: rgba(26, 24, 20, 0.14);
 	--rule-strong: rgba(26, 24, 20, 0.55);
@@ -59,7 +59,7 @@
 	--surface: #221e17;
 	--ink: #ece5d3;
 	--ink-2: #b8af9d;
-	--ink-3: #8b8170;
+	--ink-3: #9d9382;
 	--ink-4: #57503f;
 	--rule: rgba(236, 229, 211, 0.14);
 	--rule-strong: rgba(236, 229, 211, 0.5);
@@ -147,7 +147,8 @@ body {
 }
 
 .eyebrow-accent {
-	color: var(--accent);
+	/* --accent-hover, not --accent: at 11.5px --accent on --accent-soft is 4.19:1 (issue #46). */
+	color: var(--accent-hover);
 }
 
 a {
@@ -851,7 +852,7 @@ input {
 	font-weight: 500;
 }
 .live-compute .arrow {
-	color: var(--accent);
+	color: var(--accent-hover);
 }
 .climbing-note {
 	font-size: 14px;
