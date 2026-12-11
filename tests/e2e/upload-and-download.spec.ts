@@ -360,13 +360,14 @@ test('a flat loop lowers the untouched climbing default to 100 laps', async ({ p
 	await expect(page.getByTestId('download-button')).toBeEnabled();
 });
 
-function denseTrack(count: number): Buffer {
-	// Points step far enough that a grade window closes in one segment. A
-	// stack of identical points never reaches 100 m and makes that scan quadratic.
+function denseTrack(count: number, stepDeg = 0.001): Buffer {
+	// The default step (~111 m) closes a grade window in one segment. A
+	// recording-like step (~1 m at 0.000009°) puts ~100 points in a window,
+	// which is what made the grade scan quadratic; pass it to cover that.
 	const body: string[] = [];
 	const span = Math.max(1, count - 1);
 	for (let i = 0; i < count; i++) {
-		const lat = (10 + (i % span) * 0.001).toFixed(5);
+		const lat = (10 + (i % span) * stepDeg).toFixed(6);
 		body.push(`<trkpt lat="${lat}" lon="-80"><ele>10</ele></trkpt>`);
 	}
 	return Buffer.from(
@@ -387,6 +388,26 @@ test('a source track over 50,000 points is blocked with both counts', async ({ p
 	await expect(budget).toContainText('100,001');
 	await expect(budget).toContainText('50,000');
 	await expect(budget).toContainText(/not shortened/i);
+	await expect(page.getByTestId('download-button')).toBeDisabled();
+	// The loaded row is count-only: no distance/gain was computed for a
+	// refused track.
+	await expect(page.getByTestId('loaded-filename')).toHaveText('dense.gpx');
+	await expect(page.getByTestId('dropzone')).toContainText('50,001 pts');
+	await expect(page.getByTestId('dropzone')).not.toContainText('gain');
+});
+
+test('a 60,000-point source at recording spacing shows the budget error', async ({ page }) => {
+	await page.goto('/loopr/');
+	await page.locator('[data-testid="file-input"]').setInputFiles({
+		name: 'dense.gpx',
+		mimeType: 'application/gpx+xml',
+		buffer: denseTrack(60_001, 0.000009)
+	});
+	const budget = page.getByTestId('point-budget');
+	await expect(budget).toBeVisible();
+	await expect(budget).toContainText('60,001');
+	await expect(budget).toContainText('120,001');
+	await expect(page.getByTestId('dropzone')).toContainText('60,001 pts');
 	await expect(page.getByTestId('download-button')).toBeDisabled();
 });
 

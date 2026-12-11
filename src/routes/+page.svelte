@@ -2,11 +2,11 @@
 	import {
 		GpxParseError,
 		LapCapExceededError,
+		MAX_TRACK_POINTS,
 		NoTrackError,
 		buildDownload,
 		commuteCoversTarget,
 		commuteJoin,
-		computeSummary,
 		downloadSuffix,
 		fileMaxGradientPct,
 		gpxIsPointToPoint,
@@ -23,6 +23,9 @@
 		simplifyTrack,
 		startEndGapMeters,
 		suggestedRideName,
+		summarizeCommuteMeters,
+		summarizeTrackMeters,
+		trackSummaryInUnits,
 		withOnlyTrack
 	} from '$lib/gpx';
 	import type { DownloadPlan, Gpx, Units } from '$lib/gpx';
@@ -96,7 +99,9 @@
 	const trackIndex = $derived(
 		parsed && selectedTrackIndex < parsed.tracks.length ? selectedTrackIndex : 0
 	);
-	const trackListings = $derived(parsed ? listTracks(parsed) : []);
+	// Listings only feed the picker, which shows for multi-track files; a
+	// single-track file should not pay a summary walk for a row never drawn.
+	const trackListings = $derived(parsed && parsed.tracks.length > 1 ? listTracks(parsed) : []);
 	/** The one track the review, the lap target, and the download describe. */
 	const chosenGpx = $derived(parsed ? withOnlyTrack(parsed, trackIndex) : null);
 
@@ -149,27 +154,47 @@
 		directedGpx && oabActive ? outAndBack(directedGpx, { turnaround: addMarkers }) : directedGpx
 	);
 
-	// ── Derived state ────────────────────────────────────────────────────────
-	const trackSummary = $derived(
-		effectiveGpx ? (computeSummary(effectiveGpx, units).tracks[0] ?? null) : null
-	);
-	const lapDistanceMeters = $derived.by(() => {
-		if (!effectiveGpx) return null;
-		const s = computeSummary(effectiveGpx, 'km').tracks[0];
-		if (!s) return null;
-		// distancePerLap is in km when units=km → convert back to meters.
-		return s.distancePerLap * 1000;
+	// ── Shared summaries ─────────────────────────────────────────────────────
+	// One units-neutral walk per line, converted at the edge by each consumer.
+	// A line over the point budget is not walked at all: the budget error is
+	// derived from counts alone and must not queue behind a summary of a track
+	// that will be refused. The gate sits on the effective (post-thinning)
+	// line, so thinning an over-budget file back under the limit restores
+	// every figure below. `chosenMeters` describes the file as dropped and
+	// stays keyed to `chosenGpx`; it goes null (count-only) while the dropped
+	// track itself is over budget.
+	const effectiveMeters = $derived.by(() => {
+		const track = effectiveGpx?.tracks[0];
+		if (!track || track.points.length > MAX_TRACK_POINTS) return null;
+		return summarizeTrackMeters(track);
+	});
+	const chosenMeters = $derived.by(() => {
+		const track = chosenGpx?.tracks[0];
+		if (!track || track.points.length > MAX_TRACK_POINTS) return null;
+		return summarizeTrackMeters(track);
+	});
+	const commuteMeters = $derived.by(() => {
+		const points = commuteParsed?.tracks[0]?.points;
+		if (!commuteParsed || !points || points.length < 2 || points.length > MAX_TRACK_POINTS) {
+			return null;
+		}
+		return summarizeCommuteMeters(commuteParsed) ?? null;
 	});
 
+	// ── Derived state ────────────────────────────────────────────────────────
+	const trackSummary = $derived(
+		effectiveMeters ? trackSummaryInUnits(effectiveMeters, units) : null
+	);
+	const lapDistanceMeters = $derived(
+		effectiveMeters ? effectiveMeters.totalMeters / effectiveMeters.laps : null
+	);
+
 	const loopClimb = $derived.by(() => {
-		if (!effectiveGpx) return null;
-		const s = computeSummary(effectiveGpx, 'km').tracks[0];
-		if (!s) return null;
-		// elevationGain in 'km' units is meters (identity branch of elevationInUnits)
+		if (!effectiveMeters) return null;
 		return {
-			raw: s.elevationGain,
-			smoothed: s.smoothedElevationGain,
-			unknownMeters: s.unknownDistance * 1000
+			raw: effectiveMeters.gainMeters,
+			smoothed: effectiveMeters.smoothedGainMeters,
+			unknownMeters: effectiveMeters.unknownMeters
 		};
 	});
 
@@ -187,14 +212,14 @@
 	const climbingNote = $derived(climbingAdjustmentNote(climbing, units));
 
 	const commuteClimb = $derived.by(() => {
-		if (!commuteEnabled || !commuteParsed) return null;
-		const s = computeSummary(commuteParsed, 'km').tracks[0];
-		if (!s) return null;
-		// Round trip: climbing out (gain) + climbing back (loss reversed to gain)
+		if (!commuteEnabled || !commuteMeters) return null;
+		// Round trip: climbing out (gain) + climbing back (loss reversed to gain).
+		// Keyed to the commute as dropped, as before, so no second walk is
+		// needed when the join flips it for the ride.
 		return {
-			raw: s.elevationGain + s.elevationLoss,
-			smoothed: s.smoothedElevationGain + s.smoothedElevationLoss,
-			unknownMeters: s.unknownDistance * 1000
+			raw: commuteMeters.gainMeters + commuteMeters.lossMeters,
+			smoothed: commuteMeters.smoothedGainMeters + commuteMeters.smoothedLossMeters,
+			unknownMeters: commuteMeters.unknownMeters
 		};
 	});
 
@@ -263,26 +288,27 @@
 	// out-and-back callout and the Review section communicate the conversion.
 	const loadedSummary: LoadedSummary | null = $derived.by(() => {
 		if (!chosenGpx) return null;
-		const km = computeSummary(chosenGpx, 'km').tracks[0];
-		if (!km) return null;
+		const pointCount = chosenGpx.tracks[0]?.points.length ?? 0;
+		if (!chosenMeters) return { filename, distanceMeters: null, gainMeters: null, pointCount };
 		return {
 			filename,
-			distanceMeters: km.totalDistance * 1000,
-			gainMeters: km.elevationGain,
-			pointCount: chosenGpx.tracks[0]?.points.length ?? 0
+			distanceMeters: chosenMeters.totalMeters,
+			gainMeters: chosenMeters.gainMeters,
+			pointCount
 		};
 	});
 
 	const commuteLoaded: LoadedSummary | null = $derived.by(() => {
 		if (!commuteParsed) return null;
-		const commuteSummary = computeSummary(commuteParsed, 'km');
-		const t = commuteSummary.tracks[0];
-		if (!t) return null;
+		const pointCount = commuteParsed.tracks.reduce((sum, tr) => sum + tr.points.length, 0);
+		if (!commuteMeters) {
+			return { filename: commuteFilename, distanceMeters: null, gainMeters: null, pointCount };
+		}
 		return {
 			filename: commuteFilename,
-			distanceMeters: t.totalDistance * 1000,
-			gainMeters: t.elevationGain,
-			pointCount: commuteParsed.tracks.reduce((sum, tr) => sum + tr.points.length, 0)
+			distanceMeters: commuteMeters.distanceMeters,
+			gainMeters: commuteMeters.gainMeters,
+			pointCount
 		};
 	});
 
@@ -367,30 +393,37 @@
 	});
 
 	const summaryView: SummaryView | null = $derived.by(() => {
-		if (!effectiveGpx || !trackSummary) return null;
-		const summary = computeSummary(effectiveGpx, 'km', commuteForRide ?? undefined);
-		const km = summary.tracks[0];
-		if (!km) return null;
+		if (!effectiveMeters || !trackSummary) return null;
+		// The review describes the commute as ridden (`commuteForRide`, flipped
+		// when the join suggests it). Reversing a line swaps gain and loss and
+		// leaves distance and unknown untouched, so the one commute walk serves
+		// both directions.
+		const commuteFlippedForRide = rawJoin?.kind === 'flip' && commuteFlipped;
 		return {
 			name: ridename,
 			laps: saveCommuteOnly ? 0 : effectiveLaps,
 			outAndBack: saveCommuteOnly ? false : oabActive,
 			reversed: saveCommuteOnly ? false : reversed,
 			commuteOnly: saveCommuteOnly,
-			lapDistanceMeters: km.distancePerLap * 1000,
-			lapGainMeters: km.elevationGain,
-			lapLossMeters: km.elevationLoss,
-			unknownMeters: km.unknownDistance * 1000,
+			lapDistanceMeters: effectiveMeters.totalMeters / effectiveMeters.laps,
+			lapGainMeters: effectiveMeters.gainMeters,
+			lapLossMeters: effectiveMeters.lossMeters,
+			unknownMeters: effectiveMeters.unknownMeters,
 			maxGradientPct: plannedRide ? fileMaxGradientPct(plannedRide) : trackSummary.maxGradientPct,
 			gradeIncludesCommute: plannedRide ? activeCommute !== null : false,
-			commute: summary.commute
-				? {
-						distanceMeters: summary.commute.distance * 1000,
-						gainMeters: summary.commute.elevationGain,
-						lossMeters: summary.commute.elevationLoss,
-						unknownMeters: summary.commute.unknownDistance * 1000
-					}
-				: undefined
+			commute:
+				commuteForRide && commuteMeters
+					? {
+							distanceMeters: commuteMeters.distanceMeters,
+							gainMeters: commuteFlippedForRide
+								? commuteMeters.lossMeters
+								: commuteMeters.gainMeters,
+							lossMeters: commuteFlippedForRide
+								? commuteMeters.gainMeters
+								: commuteMeters.lossMeters,
+							unknownMeters: commuteMeters.unknownMeters
+						}
+					: undefined
 		};
 	});
 
@@ -418,6 +451,11 @@
 		} else if (overCap) {
 			downloadEnabled = false;
 			disabledReason = 'Too many laps. Lower the target or pick a longer loop.';
+		} else if (pointBudgetError) {
+			// Before the elevation checks: an over-budget loop has no climb
+			// figures at all, and the budget is the real blocker.
+			downloadEnabled = false;
+			disabledReason = pointBudgetError.detail;
 		} else if (mode === 'elevation' && !saveCommuteOnly && loopClimb && loopClimb.raw <= 0) {
 			downloadEnabled = false;
 			disabledReason =
@@ -432,9 +470,6 @@
 		} else if (!saveCommuteOnly && needsOneWayConfirm && !oneWayJumpConfirmed) {
 			downloadEnabled = false;
 			disabledReason = 'Confirm the jump from the end of the route back to the start.';
-		} else if (pointBudgetError) {
-			downloadEnabled = false;
-			disabledReason = pointBudgetError.detail;
 		} else {
 			downloadEnabled = true;
 			disabledReason = '';
@@ -807,7 +842,7 @@
 					<p class="commute-hint">Used for the ride out; reversed for the ride home.</p>
 					{#if commuteParsed && commuteParsed.tracks.length > 1}
 						<p class="commute-hint" data-testid="commute-track-note">
-							Using the first track, {listTracks(commuteParsed)[0]?.name ?? 'Track 1'}.
+							Using the first track, {commuteParsed.tracks[0]?.name || 'Track 1'}.
 						</p>
 					{/if}
 					{#if coversTarget}

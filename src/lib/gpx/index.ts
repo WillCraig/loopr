@@ -35,6 +35,14 @@ export type {
 	TrackListing
 } from './ride';
 export { serializeGpx } from './serialize';
-export { computeSummary, maxGradientPct } from './summary';
+export {
+	commuteSummaryInUnits,
+	computeSummary,
+	computeSummaryMeters,
+	maxGradientPct,
+	summarizeCommuteMeters,
+	summarizeTrackMeters,
+	trackSummaryInUnits
+} from './summary';
 export * from './types';
 export * from './errors';

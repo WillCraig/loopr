@@ -5,11 +5,15 @@
 
 	export type DropState = 'empty' | 'loading' | 'loaded' | 'error';
 
-	/** A summary of the currently-loaded route, used for the loaded-state row. */
+	/**
+	 * A summary of the currently-loaded route, used for the loaded-state row.
+	 * Distance and gain are null for a track over the point budget, whose
+	 * figures are not computed; the row then shows the point count alone.
+	 */
 	export interface LoadedSummary {
 		filename: string;
-		distanceMeters: number;
-		gainMeters: number;
+		distanceMeters: number | null;
+		gainMeters: number | null;
 		pointCount: number;
 	}
 
@@ -62,11 +66,13 @@
 				<div style="min-width: 0">
 					<div class="dz-filename" data-testid="loaded-filename">{loaded.filename}</div>
 					<div class="dz-fileinfo">
-						{fmtDistance(loaded.distanceMeters, units)}
-						{distUnit(units)}
-						·
-						{fmtElev(loaded.gainMeters, units)}
-						{elevUnit(units)} gain ·
+						{#if loaded.distanceMeters !== null && loaded.gainMeters !== null}
+							{fmtDistance(loaded.distanceMeters, units)}
+							{distUnit(units)}
+							·
+							{fmtElev(loaded.gainMeters, units)}
+							{elevUnit(units)} gain ·
+						{/if}
 						{loaded.pointCount.toLocaleString()} pts
 					</div>
 				</div>

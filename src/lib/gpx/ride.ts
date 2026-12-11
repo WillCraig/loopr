@@ -1,14 +1,19 @@
 import { samePoint } from './geo';
 import { repeat } from './repeat';
-import { computeSummary, maxGradientPct } from './summary';
+import { maxGradientPct, summarizeTrackMeters } from './summary';
+import { MAX_TRACK_POINTS } from './types';
 import type { Gpx, RepeatConfig, TrackPoint } from './types';
 
-/** One row in the track picker. Distances and gain are meters. */
+/**
+ * One row in the track picker. Distances and gain are meters, or null for a
+ * track over {@link MAX_TRACK_POINTS}: its figures are not computed, so the
+ * picker shows the point count alone instead of a number for a refused track.
+ */
 export interface TrackListing {
 	index: number;
 	name: string;
-	distanceMeters: number;
-	gainMeters: number;
+	distanceMeters: number | null;
+	gainMeters: number | null;
 	pointCount: number;
 }
 
@@ -39,16 +44,30 @@ export function withOnlyTrack(gpx: Gpx, index: number): Gpx {
 	};
 }
 
-/** Name, distance, gain, and point count for every track, in file order. */
+/**
+ * Name, distance, gain, and point count for every track, in file order.
+ * A track over {@link MAX_TRACK_POINTS} is listed by name and point count
+ * only: walking it to price the row would delay the point-budget error that
+ * refuses the track in the first place.
+ */
 export function listTracks(gpx: Gpx): TrackListing[] {
 	return gpx.tracks.map((track, index) => {
-		const summary = computeSummary(withOnlyTrack(gpx, index), 'km').tracks[0];
 		const name = track.name && track.name.length > 0 ? track.name : `Track ${index + 1}`;
+		if (track.points.length > MAX_TRACK_POINTS) {
+			return {
+				index,
+				name,
+				distanceMeters: null,
+				gainMeters: null,
+				pointCount: track.points.length
+			};
+		}
+		const summary = summarizeTrackMeters(track);
 		return {
 			index,
 			name,
-			distanceMeters: (summary?.totalDistance ?? 0) * 1000,
-			gainMeters: summary?.elevationGain ?? 0,
+			distanceMeters: summary?.totalMeters ?? 0,
+			gainMeters: summary?.gainMeters ?? 0,
 			pointCount: track.points.length
 		};
 	});

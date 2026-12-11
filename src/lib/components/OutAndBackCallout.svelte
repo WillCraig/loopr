@@ -61,12 +61,14 @@
 		<text class="oab-label" x="296" y="9" text-anchor="middle">B</text>
 	</svg>
 
-	{#if on}
+	{#if on && oneWayMeters > 0}
 		<div class="live-compute" data-testid="oab-roundtrip">
 			<span class="arrow">→</span>
 			<strong>{fmtDistance(2 * oneWayMeters, units)} {distUnit(units)}</strong>
 			<span>round trip · finishes back at the start</span>
 		</div>
+	{:else if on}
+		<!-- One-way length not computed (over-budget track); nothing to show yet. -->
 	{:else}
 		<p class="oab-warn" data-testid="oab-warning">
 			Heads up: repeating a one-way route creates a jump from the end back to the start.
