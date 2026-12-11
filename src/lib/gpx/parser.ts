@@ -60,10 +60,21 @@ function parseTracks(root: Element): Track[] {
 	return out;
 }
 
+function isValidCoordinate(lat: number, lon: number): boolean {
+	return (
+		Number.isFinite(lat) &&
+		lat >= -90 &&
+		lat <= 90 &&
+		Number.isFinite(lon) &&
+		lon >= -180 &&
+		lon <= 180
+	);
+}
+
 function parseTrackPoint(el: Element): TrackPoint | null {
 	const lat = Number.parseFloat(el.getAttribute('lat') ?? '');
 	const lon = Number.parseFloat(el.getAttribute('lon') ?? '');
-	if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+	if (!isValidCoordinate(lat, lon)) return null;
 	const eleText = textOfFirstChild(el, 'ele');
 	if (eleText != null) {
 		const ele = Number.parseFloat(eleText);
@@ -77,7 +88,7 @@ function parseWaypoints(root: Element): Waypoint[] {
 	for (const w of childrenByLocalName(root, 'wpt')) {
 		const lat = Number.parseFloat(w.getAttribute('lat') ?? '');
 		const lon = Number.parseFloat(w.getAttribute('lon') ?? '');
-		if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+		if (!isValidCoordinate(lat, lon)) continue;
 		const wpt: Waypoint = { lat, lon };
 		const eleText = textOfFirstChild(w, 'ele');
 		if (eleText != null) {
