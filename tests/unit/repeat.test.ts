@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { parseGpx, repeat, outAndBack, LapCapExceededError } from '$lib/gpx';
+import {
+	parseGpx,
+	repeat,
+	outAndBack,
+	serializeGpx,
+	lapPinStepMeters,
+	LapCapExceededError,
+	LapPinsUnplaceableError
+} from '$lib/gpx';
+import { haversine } from '$lib/gpx/geo';
 import { fixture } from './fixtures';
 
 describe('repeat', () => {
@@ -139,6 +148,87 @@ describe('repeat', () => {
 			expect(pin.lat).toBeLessThan(gpx.tracks[0].points[1].lat);
 		}
 		expect(pins[2].lat).toBeGreaterThan(pins[1].lat!);
+	});
+
+	it('keeps the 15 m lap pin step when the loop is long enough for it', () => {
+		const gpx = parseGpx(fixture('simple_loop')); // ~390 m
+		const result = repeat(gpx, { mode: { type: 'count', n: 2 }, lapWaypoints: true });
+		const pins = result.waypoints.filter((w) => w.type === 'Lap');
+		expect(pins).toHaveLength(2);
+		expect(haversine(pins[0].lat, pins[0].lon, pins[1].lat, pins[1].lon)).toBeCloseTo(15, 0);
+	});
+
+	it('places 100 distinct lap pins on the 390 m loop at n=100, even after serialization', () => {
+		const gpx = parseGpx(fixture('simple_loop'));
+		const seam = gpx.tracks[0].points[0];
+		const result = repeat(gpx, { mode: { type: 'count', n: 100 }, lapWaypoints: true });
+		const pins = result.waypoints.filter((w) => w.type === 'Lap');
+		expect(pins).toHaveLength(100);
+		expect(pins[0].lat).toBe(seam.lat);
+		expect(pins[0].lon).toBe(seam.lon);
+		expect(new Set(pins.map((w) => `${w.lat},${w.lon}`)).size).toBe(100);
+		for (let i = 1; i < pins.length; i++) {
+			expect(haversine(pins[i - 1].lat, pins[i - 1].lon, pins[i].lat, pins[i].lon)).toBeGreaterThan(
+				1
+			);
+		}
+		const roundTripped = parseGpx(serializeGpx(result, 'test'));
+		const rtPins = roundTripped.waypoints.filter((w) => w.type === 'Lap');
+		expect(rtPins).toHaveLength(100);
+		expect(new Set(rtPins.map((w) => `${w.lat},${w.lon}`)).size).toBe(100);
+	});
+
+	it('places distinct lap pins at n=27, where a fixed 15 m step first overflowed', () => {
+		const gpx = parseGpx(fixture('simple_loop'));
+		const result = repeat(gpx, { mode: { type: 'count', n: 27 }, lapWaypoints: true });
+		const pins = result.waypoints.filter((w) => w.type === 'Lap');
+		expect(pins).toHaveLength(27);
+		expect(new Set(pins.map((w) => `${w.lat},${w.lon}`)).size).toBe(27);
+	});
+
+	it('derives the lap pin step from the loop length, with a 1 m floor', () => {
+		expect(lapPinStepMeters(389.846, 100)).toBeCloseTo(389.846 / 200, 6);
+		expect(lapPinStepMeters(389.846, 2)).toBe(15);
+		expect(lapPinStepMeters(0, 1)).toBe(15);
+		expect(lapPinStepMeters(0, 3)).toBeNull();
+		expect(lapPinStepMeters(10, 100)).toBeNull();
+	});
+
+	it('refuses lap pins it cannot space on a tiny loop, instead of writing duplicates', () => {
+		// ~2.2 m square: at n=2 the derived step is ~0.55 m, below the 1 m floor.
+		const tiny = parseGpx(`<?xml version="1.0"?>
+<gpx version="1.1" creator="x" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk><name>tiny</name><trkseg>
+    <trkpt lat="0" lon="0"/><trkpt lat="0.000005" lon="0"/>
+    <trkpt lat="0.000005" lon="0.000005"/><trkpt lat="0" lon="0.000005"/>
+    <trkpt lat="0" lon="0"/>
+  </trkseg></trk>
+</gpx>`);
+		expect(() => repeat(tiny, { mode: { type: 'count', n: 2 }, lapWaypoints: true })).toThrow(
+			LapPinsUnplaceableError
+		);
+		// Markers off: the same ride repeats fine, with no lap pins written.
+		const bare = repeat(tiny, { mode: { type: 'count', n: 2 }, lapWaypoints: false });
+		expect(bare.waypoints.filter((w) => w.type === 'Lap')).toHaveLength(0);
+		// A single lap always fits at the seam.
+		const one = repeat(tiny, { mode: { type: 'count', n: 1 }, lapWaypoints: true });
+		expect(one.waypoints.filter((w) => w.type === 'Lap')).toHaveLength(1);
+	});
+
+	it('refuses lap pins on a zero-length loop for n > 1, but keeps the single n=1 pin', () => {
+		const flat = parseGpx(`<?xml version="1.0"?>
+<gpx version="1.1" creator="x" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk><name>flat</name><trkseg>
+    <trkpt lat="41.15" lon="-81.36"/><trkpt lat="41.15" lon="-81.36"/>
+  </trkseg></trk>
+</gpx>`);
+		expect(() => repeat(flat, { mode: { type: 'count', n: 3 }, lapWaypoints: true })).toThrow(
+			LapPinsUnplaceableError
+		);
+		const one = repeat(flat, { mode: { type: 'count', n: 1 }, lapWaypoints: true });
+		const pins = one.waypoints.filter((w) => w.type === 'Lap');
+		expect(pins).toHaveLength(1);
+		expect(pins[0].lat).toBe(41.15);
 	});
 
 	it('keeps a single Turnaround on a one-lap out-and-back', () => {

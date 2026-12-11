@@ -11,7 +11,7 @@ export { steepestWindow } from './grade';
 export type { GradeWindow } from './grade';
 export { buildPreview, findWindows, frameOf, splitLine } from './preview';
 export type { PreviewPin } from './preview';
-export { repeat } from './repeat';
+export { MIN_LAP_PIN_STEP_M, lapPinStepMeters, repeat } from './repeat';
 export { reverseLoop } from './reverse';
 export { closestAlong, loopIsClosed, rotateLoop } from './seam';
 export { simplifyTrack } from './simplify';

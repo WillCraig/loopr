@@ -303,9 +303,13 @@ describe('ridePointCounts', () => {
 	it('reports a stitch past 50,000 points without clamping the count', () => {
 		const points = Array.from({ length: 501 }, () => ({ lat: 1, lon: 2, ele: 10 }));
 		const loop: Gpx = { tracks: [{ name: 'Dense', points }], waypoints: [], routes: [] };
-		const counts = ridePointCounts(plan(loop, 100));
+		// Markers off: this coincident-point track is zero-length, so 100 lap
+		// pins cannot be spaced on it (see repeat.test.ts). This test is only
+		// about point counts past the budget, which markers do not change.
+		const densePlan = { ...plan(loop, 100), markers: false };
+		const counts = ridePointCounts(densePlan);
 		expect(counts.sourcePoints).toBe(501);
 		expect(counts.outputPoints).toBe(50_001);
-		expect(buildDownload(plan(loop, 100)).tracks[0].points).toHaveLength(50_001);
+		expect(buildDownload(densePlan).tracks[0].points).toHaveLength(50_001);
 	});
 });

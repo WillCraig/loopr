@@ -1,12 +1,34 @@
-import { LapCapExceededError } from './errors';
+import { LapCapExceededError, LapPinsUnplaceableError } from './errors';
 import { haversine, samePoint } from './geo';
 import type { Gpx, LapMode, RepeatConfig, Track, TrackPoint, Waypoint } from './types';
 import { MAX_LAPS } from './types';
 
-/** How far each later lap pin sits down the road from the previous one.
+/** How far each later lap pin sits down the road from the previous one when
+ *  the loop is long enough to keep this spacing.
  *  Far enough that a head unit keeping one waypoint per location can show
  *  every lap, and close enough that the pins stay near the seam. */
 const LAP_PIN_STEP_M = 15;
+
+/** Smallest spacing between lap pins, in meters. Well above the 7dp
+ *  serialization quantum (~0.011 m) and the 1e-6° coincidence epsilon
+ *  (~0.11 m), so pins at this spacing stay distinct in the written file.
+ *  Below it the pins cannot be placed honestly and `repeat` refuses. */
+export const MIN_LAP_PIN_STEP_M = 1;
+
+/**
+ * Spacing between lap pins for a loop of `loopDistanceMeters` ridden
+ * `lapCount` times: `min(15, L / (2n))`, so the pins always fit in the first
+ * half of the loop, in order, without wrapping onto each other.
+ * Returns `null` when `lapCount > 1` and that spacing would fall below
+ * {@link MIN_LAP_PIN_STEP_M} (including a zero-length loop) — the pins are
+ * then unplaceable. A single lap always fits at the seam.
+ */
+export function lapPinStepMeters(loopDistanceMeters: number, lapCount: number): number | null {
+	if (lapCount <= 1) return LAP_PIN_STEP_M;
+	if (!Number.isFinite(loopDistanceMeters) || loopDistanceMeters <= 0) return null;
+	const step = Math.min(LAP_PIN_STEP_M, loopDistanceMeters / (2 * lapCount));
+	return step >= MIN_LAP_PIN_STEP_M ? step : null;
+}
 
 /**
  * Repeat every track in `gpx` according to `config`. Pure: returns a fresh
@@ -19,6 +41,9 @@ const LAP_PIN_STEP_M = 15;
  * @throws LapCapExceededError when `minDistance` mode would require more than
  *   {@link MAX_LAPS} laps. Count mode is the caller's responsibility — the UI
  *   caps its input at 100 already.
+ * @throws LapPinsUnplaceableError when lap waypoints are requested but the
+ *   loop is too short to space that many distinct pins at least
+ *   {@link MIN_LAP_PIN_STEP_M} m apart. No duplicate pins are written.
  */
 export function repeat(gpx: Gpx, config: RepeatConfig): Gpx {
 	const multipleTracks = gpx.tracks.length > 1;
@@ -33,11 +58,18 @@ export function repeat(gpx: Gpx, config: RepeatConfig): Gpx {
 		const name = trackName(track, n, idx, config, multipleTracks);
 		newTracks.push({ name, points });
 		if (config.lapWaypoints && n >= 1) {
+			const loopMeters = lapDistanceMeters(track);
+			const step = lapPinStepMeters(loopMeters, n);
+			if (step === null) {
+				throw new LapPinsUnplaceableError(n, loopMeters, MIN_LAP_PIN_STEP_M);
+			}
 			const prefix = multipleTracks ? `${name} ` : '';
 			for (let k = 1; k <= n; k++) {
 				// Lap 1 is the loop start (the commute join, not the driveway).
 				// Later laps step along the loop so they do not share a coordinate.
-				const at = pointAlong(track.points, (k - 1) * LAP_PIN_STEP_M);
+				// `step` keeps `(k - 1) * step` inside the loop, so `pointAlong`
+				// never runs past the end and stacks pins on the last point.
+				const at = pointAlong(track.points, (k - 1) * step);
 				const wpt: Waypoint = {
 					lat: at.lat,
 					lon: at.lon,
