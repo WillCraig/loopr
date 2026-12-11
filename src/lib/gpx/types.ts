@@ -99,6 +99,41 @@ export interface CommuteSummary {
 	unknownDistance: number;
 }
 
+/**
+ * Unit-neutral per-track geometry, in meters. Nothing here depends on the
+ * rider's lap count or display units (`distancePerLap` is `totalMeters / laps`
+ * with the detected lap count), so one computation can feed every consumer
+ * and unit conversion happens at the edge.
+ */
+export interface TrackMetersSummary {
+	name: string;
+	laps: number;
+	totalMeters: number;
+	gainMeters: number;
+	lossMeters: number;
+	smoothedGainMeters: number;
+	smoothedLossMeters: number;
+	unknownMeters: number;
+	maxGradientPct: number;
+}
+
+/** Unit-neutral commute geometry, in meters. See {@link TrackMetersSummary}. */
+export interface CommuteMetersSummary {
+	distanceMeters: number;
+	gainMeters: number;
+	lossMeters: number;
+	smoothedGainMeters: number;
+	smoothedLossMeters: number;
+	unknownMeters: number;
+}
+
+/** A whole-file summary in meters, before any display-unit conversion. */
+export interface MetersSummary {
+	laps: number;
+	tracks: TrackMetersSummary[];
+	commute?: CommuteMetersSummary;
+}
+
 /** Hard cap on how many laps loopr will emit. Mirrors the UI's input range and
  *  the safety check in `repeat()` for minDistance mode. */
 export const MAX_LAPS = 100;

@@ -1,7 +1,17 @@
 import { elevationStats } from './elevation';
 import { haversine } from './geo';
 import { steepestWindow } from './grade';
-import type { CommuteSummary, Gpx, Summary, TrackPoint, TrackSummary, Units } from './types';
+import type {
+	CommuteMetersSummary,
+	CommuteSummary,
+	Gpx,
+	MetersSummary,
+	Summary,
+	TrackMetersSummary,
+	TrackPoint,
+	TrackSummary,
+	Units
+} from './types';
 
 const M_PER_MI = 1609.344;
 const M_PER_FT = 0.3048;
@@ -23,15 +33,57 @@ const M_PER_FT = 0.3048;
  *   trailing partial is ignored.
  */
 export function computeSummary(gpx: Gpx, units: Units, commute?: Gpx): Summary {
-	const tracks: TrackSummary[] = gpx.tracks.map((t) => summarizeTrack(t, units));
-	const laps = tracks.length > 0 ? Math.max(...tracks.map((t) => t.laps)) : 1;
-	const commuteSummary = commute ? summarizeCommute(commute, units) : undefined;
-	return commuteSummary
-		? { units, laps, tracks, commute: commuteSummary }
-		: { units, laps, tracks };
+	const meters = computeSummaryMeters(gpx, commute);
+	const tracks = meters.tracks.map((track) => trackSummaryInUnits(track, units));
+	return meters.commute
+		? { units, laps: meters.laps, tracks, commute: commuteSummaryInUnits(meters.commute, units) }
+		: { units, laps: meters.laps, tracks };
 }
 
-function summarizeCommute(commute: Gpx, units: Units): CommuteSummary | undefined {
+/**
+ * The same walk as {@link computeSummary} but in meters, with no unit
+ * conversion. Per-track geometry does not depend on laps or display units, so
+ * callers that need several views of one track (the page, mostly) compute this
+ * once and convert at the edge with {@link trackSummaryInUnits} and
+ * {@link commuteSummaryInUnits} instead of re-walking the line.
+ */
+export function computeSummaryMeters(gpx: Gpx, commute?: Gpx): MetersSummary {
+	const tracks = gpx.tracks.map((t) => summarizeTrackMeters(t));
+	const laps = tracks.length > 0 ? Math.max(...tracks.map((t) => t.laps)) : 1;
+	const commuteSummary = commute ? summarizeCommuteMeters(commute) : undefined;
+	return commuteSummary ? { laps, tracks, commute: commuteSummary } : { laps, tracks };
+}
+
+/** Convert one track's meters summary into display units. */
+export function trackSummaryInUnits(track: TrackMetersSummary, units: Units): TrackSummary {
+	return {
+		name: track.name,
+		laps: track.laps,
+		distancePerLap: distanceInUnits(track.totalMeters / track.laps, units),
+		totalDistance: distanceInUnits(track.totalMeters, units),
+		elevationGain: elevationInUnits(track.gainMeters, units),
+		elevationLoss: elevationInUnits(track.lossMeters, units),
+		smoothedElevationGain: elevationInUnits(track.smoothedGainMeters, units),
+		smoothedElevationLoss: elevationInUnits(track.smoothedLossMeters, units),
+		unknownDistance: distanceInUnits(track.unknownMeters, units),
+		maxGradientPct: track.maxGradientPct
+	};
+}
+
+/** Convert a commute meters summary into display units. */
+export function commuteSummaryInUnits(commute: CommuteMetersSummary, units: Units): CommuteSummary {
+	return {
+		distance: distanceInUnits(commute.distanceMeters, units),
+		elevationGain: elevationInUnits(commute.gainMeters, units),
+		elevationLoss: elevationInUnits(commute.lossMeters, units),
+		smoothedElevationGain: elevationInUnits(commute.smoothedGainMeters, units),
+		smoothedElevationLoss: elevationInUnits(commute.smoothedLossMeters, units),
+		unknownDistance: distanceInUnits(commute.unknownMeters, units)
+	};
+}
+
+/** Meters summary of a commute's first track, or undefined when it has under 2 points. */
+export function summarizeCommuteMeters(commute: Gpx): CommuteMetersSummary | undefined {
 	const pts = commute.tracks[0]?.points;
 	if (!pts || pts.length < 2) return undefined;
 	let totalMeters = 0;
@@ -40,19 +92,20 @@ function summarizeCommute(commute: Gpx, units: Units): CommuteSummary | undefine
 	}
 	const climb = elevationStats(pts);
 	return {
-		distance: distanceInUnits(totalMeters, units),
-		elevationGain: elevationInUnits(climb.gainMeters, units),
-		elevationLoss: elevationInUnits(climb.lossMeters, units),
-		smoothedElevationGain: elevationInUnits(climb.smoothedGainMeters, units),
-		smoothedElevationLoss: elevationInUnits(climb.smoothedLossMeters, units),
-		unknownDistance: distanceInUnits(climb.unknownMeters, units)
+		distanceMeters: totalMeters,
+		gainMeters: climb.gainMeters,
+		lossMeters: climb.lossMeters,
+		smoothedGainMeters: climb.smoothedGainMeters,
+		smoothedLossMeters: climb.smoothedLossMeters,
+		unknownMeters: climb.unknownMeters
 	};
 }
 
-function summarizeTrack(
-	track: { name?: string; points: TrackPoint[] },
-	units: Units
-): TrackSummary {
+/** Meters summary of one track. See {@link computeSummaryMeters}. */
+export function summarizeTrackMeters(track: {
+	name?: string;
+	points: TrackPoint[];
+}): TrackMetersSummary {
 	const pts = track.points;
 	const laps = detectLaps(pts);
 	let totalMeters = 0;
@@ -65,13 +118,12 @@ function summarizeTrack(
 	return {
 		name: track.name ?? '',
 		laps,
-		distancePerLap: distanceInUnits(totalMeters / laps, units),
-		totalDistance: distanceInUnits(totalMeters, units),
-		elevationGain: elevationInUnits(climb.gainMeters, units),
-		elevationLoss: elevationInUnits(climb.lossMeters, units),
-		smoothedElevationGain: elevationInUnits(climb.smoothedGainMeters, units),
-		smoothedElevationLoss: elevationInUnits(climb.smoothedLossMeters, units),
-		unknownDistance: distanceInUnits(climb.unknownMeters, units),
+		totalMeters,
+		gainMeters: climb.gainMeters,
+		lossMeters: climb.lossMeters,
+		smoothedGainMeters: climb.smoothedGainMeters,
+		smoothedLossMeters: climb.smoothedLossMeters,
+		unknownMeters: climb.unknownMeters,
 		maxGradientPct: maxGradientPct(pts)
 	};
 }

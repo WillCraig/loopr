@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { parseGpx, repeat, computeSummary } from '$lib/gpx';
+import {
+	parseGpx,
+	repeat,
+	computeSummary,
+	computeSummaryMeters,
+	trackSummaryInUnits
+} from '$lib/gpx';
 import { fixture } from './fixtures';
 
 const M_PER_MI = 1609.344;
@@ -175,6 +181,26 @@ describe('summary', () => {
 		const summary = computeSummary(gpx, 'mi');
 		// 20m of gain ≈ 65.6ft
 		expect(summary.tracks[0].elevationGain).toBeCloseTo(20 / M_PER_FT, 2);
+	});
+
+	it('meters summary converts to the same numbers as computeSummary', () => {
+		const loop = parseGpx(fixture('simple_loop'));
+		const commute = parseGpx(fixture('commute_segment'));
+		const meters = computeSummaryMeters(loop, commute);
+		const track = meters.tracks[0];
+
+		const km = computeSummary(loop, 'km', commute);
+		expect(track.totalMeters).toBeCloseTo(km.tracks[0].totalDistance * 1000, 6);
+		expect(track.gainMeters).toBeCloseTo(km.tracks[0].elevationGain, 6);
+		expect(track.unknownMeters).toBeCloseTo(km.tracks[0].unknownDistance * 1000, 6);
+		expect(meters.commute?.distanceMeters).toBeCloseTo(km.commute!.distance * 1000, 6);
+		expect(meters.commute?.gainMeters).toBeCloseTo(km.commute!.elevationGain, 6);
+
+		const mi = trackSummaryInUnits(track, 'mi');
+		expect(mi.totalDistance).toBeCloseTo(track.totalMeters / M_PER_MI, 6);
+		expect(mi.distancePerLap).toBeCloseTo(track.totalMeters / track.laps / M_PER_MI, 6);
+		expect(mi.elevationGain).toBeCloseTo(track.gainMeters / M_PER_FT, 6);
+		expect(mi.maxGradientPct).toBe(track.maxGradientPct);
 	});
 
 	describe('commute', () => {
