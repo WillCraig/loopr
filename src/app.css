@@ -1114,6 +1114,9 @@ input {
 .summary-note {
 	margin-top: 10px;
 }
+.seed-note {
+	margin-top: 12px;
+}
 .jump-confirm,
 .reverse-loop {
 	margin-top: 18px;

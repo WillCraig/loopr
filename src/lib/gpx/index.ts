@@ -13,7 +13,8 @@ export { buildPreview, findWindows, frameOf, splitLine } from './preview';
 export type { PreviewPin } from './preview';
 export { repeat } from './repeat';
 export { reverseLoop } from './reverse';
-export { closestAlong, loopIsClosed, rotateLoop } from './seam';
+export { closestAlong, extractSingleLap, lapSeed, loopIsClosed, rotateLoop } from './seam';
+export type { LapSeed } from './seam';
 export { simplifyTrack } from './simplify';
 export {
 	buildDownload,

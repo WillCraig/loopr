@@ -19,7 +19,7 @@ parsed (Gpx) ──isPointToPoint?──> OutAndBackCallout (toggle, default ON)
 parsed ──[toggle on]──> outAndBack(parsed) = effectiveGpx ──> summary / LapConfig / repeat / download
 ```
 
-`summary.ts`'s `detectLaps()` already handles A-B-A correctly (start point recurs once per lap), so per-lap stats and ping-pong lap counts work without changes.
+`summary.ts`'s lap detection (`lapSeed()` in `seam.ts`, replacing the original coordinate-counting `detectLaps()`) handles A-B-A correctly: a track reports N laps only when it verifiably partitions into N exact copies of its seed lap, so a single A-B-A is one lap and a ping-pong A-B-A×N reports N. Per-lap stats and ping-pong lap counts work.
 
 ## Changes
 
