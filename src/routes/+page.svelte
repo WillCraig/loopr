@@ -3,7 +3,6 @@
 		GpxParseError,
 		LapCapExceededError,
 		NoTrackError,
-		TooFewPointsError,
 		buildDownload,
 		commuteCoversTarget,
 		commuteJoin,
@@ -249,6 +248,17 @@
 		commuteLoading ? 'loading' : commuteError ? 'error' : commuteParsed ? 'loaded' : 'empty'
 	);
 
+	/** One-line notice naming tracks the parser dropped as unusable. */
+	const droppedTracksNotice = $derived(ignoredTracksText(parsed));
+	const commuteDroppedTracksNotice = $derived(ignoredTracksText(commuteParsed));
+
+	function ignoredTracksText(gpx: Gpx | null): string | null {
+		const dropped = gpx?.droppedTracks;
+		if (!dropped?.length) return null;
+		const names = dropped.map((track) => track.name ?? 'Unnamed track').join(', ');
+		return `Ignored ${dropped.length} track${dropped.length === 1 ? '' : 's'} with no usable points: ${names}`;
+	}
+
 	// Always describes the file as dropped (one-way for P2P routes); the
 	// out-and-back callout and the Review section communicate the conversion.
 	const loadedSummary: LoadedSummary | null = $derived.by(() => {
@@ -469,14 +479,6 @@
 				title: 'No track inside that GPX',
 				detail:
 					'This file has routes or waypoints but no <trk> with points. loopr needs an actual recorded or planned track.'
-			};
-		}
-		if (e instanceof TooFewPointsError) {
-			return {
-				title: 'Not enough track points',
-				detail: `This track has ${e.pointCount} point${
-					e.pointCount === 1 ? '' : 's'
-				}. loopr needs at least 2 to compute distance.`
 			};
 		}
 		if (e instanceof GpxParseError) {
@@ -712,6 +714,11 @@
 				onSample={handleSample}
 				onClear={handleClear}
 			/>
+			{#if droppedTracksNotice}
+				<p class="commute-hint dropped-tracks-note" data-testid="dropped-tracks-notice">
+					{droppedTracksNotice}
+				</p>
+			{/if}
 			{#if parsed && trackListings.length > 1}
 				<TrackPicker
 					tracks={trackListings}
@@ -792,6 +799,11 @@
 						onFile={handleCommuteFile}
 						onClear={handleCommuteClear}
 					/>
+					{#if commuteDroppedTracksNotice}
+						<p class="commute-hint" data-testid="commute-dropped-tracks-notice">
+							{commuteDroppedTracksNotice}
+						</p>
+					{/if}
 					<p class="commute-hint">Used for the ride out; reversed for the ride home.</p>
 					{#if commuteParsed && commuteParsed.tracks.length > 1}
 						<p class="commute-hint" data-testid="commute-track-note">

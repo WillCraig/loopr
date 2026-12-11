@@ -75,8 +75,77 @@ describe('parser', () => {
 		expect(() => parseGpx(fixture('no_track'))).toThrow(NoTrackError);
 	});
 
-	it('throws TooFewPointsError on single-point track', () => {
-		expect(() => parseGpx(fixture('single_point'))).toThrow(TooFewPointsError);
+	it('throws NoTrackError when the only track has one point', () => {
+		expect(() => parseGpx(fixture('single_point'))).toThrow(NoTrackError);
+	});
+
+	it('drops a single-point track alongside a good one', () => {
+		const xml = `<?xml version="1.0"?>
+<gpx version="1.1" creator="x" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk><name>Real Loop</name><trkseg>
+    <trkpt lat="41.15" lon="-81.36"/><trkpt lat="41.16" lon="-81.36"/><trkpt lat="41.15" lon="-81.36"/>
+  </trkseg></trk>
+  <trk><name>Course Point</name><trkseg><trkpt lat="41.155" lon="-81.36"/></trkseg></trk>
+</gpx>`;
+		const gpx = parseGpx(xml);
+		expect(gpx.tracks).toHaveLength(1);
+		expect(gpx.tracks[0].name).toBe('Real Loop');
+		expect(gpx.tracks[0].points).toHaveLength(3);
+		expect(gpx.droppedTracks).toEqual([{ name: 'Course Point', pointCount: 1 }]);
+	});
+
+	it('drops an empty track alongside a good one', () => {
+		const xml = `<?xml version="1.0"?>
+<gpx version="1.1" creator="x" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk><name>Real Loop</name><trkseg>
+    <trkpt lat="41.15" lon="-81.36"/><trkpt lat="41.16" lon="-81.36"/><trkpt lat="41.15" lon="-81.36"/>
+  </trkseg></trk>
+  <trk><name>Paused</name><trkseg></trkseg></trk>
+</gpx>`;
+		const gpx = parseGpx(xml);
+		expect(gpx.tracks).toHaveLength(1);
+		expect(gpx.tracks[0].name).toBe('Real Loop');
+		expect(gpx.droppedTracks).toEqual([{ name: 'Paused', pointCount: 0 }]);
+	});
+
+	it('keeps every usable track when an unusable one sits between them', () => {
+		const xml = `<?xml version="1.0"?>
+<gpx version="1.1" creator="x" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk><name>First Loop</name><trkseg>
+    <trkpt lat="41.15" lon="-81.36"/><trkpt lat="41.16" lon="-81.36"/>
+  </trkseg></trk>
+  <trk><name>Course Point</name><trkseg><trkpt lat="41.155" lon="-81.36"/></trkseg></trk>
+  <trk><name>Second Loop</name><trkseg>
+    <trkpt lat="40.15" lon="-80.36"/><trkpt lat="40.16" lon="-80.36"/>
+  </trkseg></trk>
+</gpx>`;
+		const gpx = parseGpx(xml);
+		expect(gpx.tracks.map((track) => track.name)).toEqual(['First Loop', 'Second Loop']);
+		expect(gpx.droppedTracks).toEqual([{ name: 'Course Point', pointCount: 1 }]);
+	});
+
+	it('reports an unnamed dropped track without a name', () => {
+		const xml = `<?xml version="1.0"?>
+<gpx version="1.1" creator="x" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk><name>Real Loop</name><trkseg>
+    <trkpt lat="41.15" lon="-81.36"/><trkpt lat="41.16" lon="-81.36"/>
+  </trkseg></trk>
+  <trk><trkseg><trkpt lat="41.155" lon="-81.36"/></trkseg></trk>
+</gpx>`;
+		const gpx = parseGpx(xml);
+		expect(gpx.tracks).toHaveLength(1);
+		expect(gpx.droppedTracks).toEqual([{ pointCount: 1 }]);
+	});
+
+	it('leaves droppedTracks unset when every track is usable', () => {
+		expect(parseGpx(fixture('simple_loop')).droppedTracks).toBeUndefined();
+	});
+
+	it('still exports TooFewPointsError for strict-parsing callers', () => {
+		const error = new TooFewPointsError('Course Point', 1);
+		expect(error.trackName).toBe('Course Point');
+		expect(error.pointCount).toBe(1);
+		expect(error.message).toBe('Track "Course Point" has 1 point(s); need at least 2');
 	});
 
 	it('parses elevation as float when present', () => {
