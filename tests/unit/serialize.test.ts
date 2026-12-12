@@ -54,4 +54,36 @@ describe('serialize', () => {
 		expect(back.routes).toHaveLength(1);
 		expect(back.routes[0].rawXml).toContain('Side Route');
 	});
+
+	it('emits top-level elements in GPX 1.1 order: metadata, wpt, rte, trk', () => {
+		const xml = serializeGpx(
+			{
+				metadata: { name: 'All Four' },
+				waypoints: [{ lat: 41.15, lon: -81.36, name: 'Trailhead' }],
+				routes: [{ rawXml: '<rte><name>Side Route</name></rte>' }],
+				tracks: [{ name: 'Loop', points: [{ lat: 41.15, lon: -81.36 }] }]
+			},
+			'0.1.0'
+		);
+		const metadataIdx = xml.indexOf('<metadata');
+		const wptIdx = xml.indexOf('<wpt');
+		const rteIdx = xml.indexOf('<rte');
+		const trkIdx = xml.indexOf('<trk');
+		expect(metadataIdx).toBeGreaterThanOrEqual(0);
+		expect(wptIdx).toBeGreaterThan(metadataIdx);
+		expect(rteIdx).toBeGreaterThan(wptIdx);
+		expect(trkIdx).toBeGreaterThan(rteIdx);
+	});
+
+	it('emits rte before trk for with_route after a repeat', () => {
+		const gpx = parseGpx(fixture('with_route'));
+		const repeated = repeat(gpx, { mode: { type: 'count', n: 2 }, lapWaypoints: true });
+		const xml = serializeGpx(repeated, '0.1.0');
+		const wptIdx = xml.indexOf('<wpt');
+		const rteIdx = xml.indexOf('<rte');
+		const trkIdx = xml.indexOf('<trk');
+		expect(wptIdx).toBeGreaterThanOrEqual(0);
+		expect(rteIdx).toBeGreaterThan(wptIdx);
+		expect(trkIdx).toBeGreaterThan(rteIdx);
+	});
 });

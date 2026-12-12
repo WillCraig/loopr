@@ -28,6 +28,25 @@ const LOOP_THEN_ROAD = `<?xml version="1.0"?>
   </trkseg></trk>
 </gpx>`;
 
+const GOOD_PLUS_COURSE_POINT = `<?xml version="1.0"?>
+<gpx version="1.1" creator="x" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk><name>Real Loop</name><trkseg>
+    <trkpt lat="41.15" lon="-81.36"/><trkpt lat="41.16" lon="-81.36"/><trkpt lat="41.15" lon="-81.36"/>
+  </trkseg></trk>
+  <trk><name>Course Point</name><trkseg><trkpt lat="41.155" lon="-81.36"/></trkseg></trk>
+</gpx>`;
+
+const TWO_GOOD_PLUS_DROPPED = `<?xml version="1.0"?>
+<gpx version="1.1" creator="x" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk><name>Park Loop</name><trkseg>
+    <trkpt lat="10" lon="0"/><trkpt lat="10.001" lon="0"/><trkpt lat="10" lon="0"/>
+  </trkseg></trk>
+  <trk><name>Course Point</name><trkseg><trkpt lat="10.0005" lon="0"/></trkseg></trk>
+  <trk><name>River Road</name><trkseg>
+    <trkpt lat="30" lon="0"/><trkpt lat="30.05" lon="0"/>
+  </trkseg></trk>
+</gpx>`;
+
 const TWO_TRACK_COMMUTE = `<?xml version="1.0"?>
 <gpx version="1.1" creator="x" xmlns="http://www.topografix.com/GPX/1/1">
   <trk><name>Home Spur</name><trkseg>
@@ -180,4 +199,41 @@ test('a multi-track commute names its first track and can be saved with no lap',
 	expect(xml).not.toContain('41.151');
 	expect(xml).not.toContain('-81.37');
 	expect(xml.match(/<trk>/g)).toHaveLength(1);
+});
+
+test('a single-point track alongside a good loop is ignored, named, and still downloads', async ({
+	page
+}) => {
+	await page.goto('/loopr/');
+	await page
+		.locator('[data-testid="file-input"]')
+		.setInputFiles(gpxFile('mixed.gpx', GOOD_PLUS_COURSE_POINT));
+	await expect(page.getByTestId('dropped-tracks-notice')).toHaveText(
+		'Ignored 1 track with no usable points: Course Point'
+	);
+	await expect(page.getByTestId('track-picker')).toHaveCount(0);
+	await expect(page.getByTestId('summary-name')).toContainText('Real Loop x2');
+
+	const xml = await downloadXml(page);
+	expect(xml.match(/<trk>/g)).toHaveLength(1);
+	expect(xml).toContain('Real Loop x2');
+	expect(xml).not.toContain('41.155');
+});
+
+test('when more than one usable track remains the picker opens over the survivors only', async ({
+	page
+}) => {
+	await page.goto('/loopr/');
+	await page
+		.locator('[data-testid="file-input"]')
+		.setInputFiles(gpxFile('mixed.gpx', TWO_GOOD_PLUS_DROPPED));
+	await expect(page.getByTestId('dropped-tracks-notice')).toHaveText(
+		'Ignored 1 track with no usable points: Course Point'
+	);
+	await expect(page.getByTestId('track-picker')).toBeVisible();
+	await expect(page.getByTestId('summary-name')).toContainText('Park Loop x2');
+
+	// Choice 1 is the second survivor, not the dropped course point.
+	await page.getByTestId('track-choice-1').click();
+	await expect(page.getByTestId('summary-name')).toContainText('River Road out & back');
 });

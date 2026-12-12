@@ -1,5 +1,5 @@
 import { GpxParseError, NoTrackError, TooFewPointsError } from './errors';
-import type { Gpx, Route, Track, TrackPoint, Waypoint } from './types';
+import type { DroppedTrack, Gpx, Route, Track, TrackPoint, Waypoint } from './types';
 
 const GPX_NS = 'http://www.topografix.com/GPX/1/1';
 
@@ -11,9 +11,17 @@ const GPX_NS = 'http://www.topografix.com/GPX/1/1';
  * `<time>` elements are intentionally never extracted — loopr produces routes,
  * not rides, so carrying time data forward would be misleading.
  *
+ * Tracks with fewer than 2 points are dropped (and reported on
+ * `Gpx.droppedTracks`) rather than rejecting the whole file, so one
+ * unusable track — a course point, an empty segment after a pause —
+ * never hides a good loop alongside it.
+ *
  * @throws GpxParseError on malformed XML
- * @throws NoTrackError if there is no `<trk>` element
- * @throws TooFewPointsError if any track has fewer than 2 points
+ * @throws NoTrackError if there is no `<trk>` element, or every track
+ *   has fewer than 2 points
+ * @throws TooFewPointsError when no track survives and coordinate
+ *   validation removed points from a track (the file had trackpoints,
+ *   but none enough in range to ride)
  */
 export function parseGpx(xml: string): Gpx {
 	const doc = new DOMParser().parseFromString(xml, 'application/xml');
@@ -26,44 +34,75 @@ export function parseGpx(xml: string): Gpx {
 		throw new GpxParseError('Root element is not <gpx>');
 	}
 
-	const tracks = parseTracks(root);
+	const parsedTracks = parseTracks(root);
+	const allTracks = parsedTracks.map((entry) => entry.track);
+	const tracks = allTracks.filter((track) => track.points.length >= 2);
 	if (tracks.length === 0) {
+		// Distinguish "no usable track was ever there" from "the file had
+		// trackpoints but coordinate validation left too few": the first is
+		// NoTrackError, the second names the kept count via TooFewPointsError.
+		const filtered = parsedTracks.find((entry) => entry.rawPointCount > entry.track.points.length);
+		if (filtered) {
+			throw new TooFewPointsError(filtered.track.name ?? '', filtered.track.points.length);
+		}
 		throw new NoTrackError();
 	}
-	for (const track of tracks) {
-		if (track.points.length < 2) {
-			throw new TooFewPointsError(track.name ?? '', track.points.length);
-		}
-	}
+	const droppedTracks: DroppedTrack[] = allTracks
+		.filter((track) => track.points.length < 2)
+		.map((track) =>
+			track.name
+				? { name: track.name, pointCount: track.points.length }
+				: { pointCount: track.points.length }
+		);
 
 	return {
 		tracks,
 		waypoints: parseWaypoints(root),
 		routes: parseRoutes(root),
-		metadata: parseMetadata(root)
+		metadata: parseMetadata(root),
+		...(droppedTracks.length > 0 ? { droppedTracks } : {})
 	};
 }
 
-function parseTracks(root: Element): Track[] {
-	const out: Track[] = [];
+interface ParsedTrack {
+	track: Track;
+	/** Every `<trkpt>` seen, before coordinate validation drops any. */
+	rawPointCount: number;
+}
+
+function parseTracks(root: Element): ParsedTrack[] {
+	const out: ParsedTrack[] = [];
 	for (const trk of childrenByLocalName(root, 'trk')) {
 		const name = textOfFirstChild(trk, 'name');
 		const points: TrackPoint[] = [];
+		let rawPointCount = 0;
 		for (const seg of childrenByLocalName(trk, 'trkseg')) {
 			for (const pt of childrenByLocalName(seg, 'trkpt')) {
+				rawPointCount++;
 				const parsed = parseTrackPoint(pt);
 				if (parsed) points.push(parsed);
 			}
 		}
-		out.push(name ? { name, points } : { points });
+		out.push({ track: name ? { name, points } : { points }, rawPointCount });
 	}
 	return out;
+}
+
+function isValidCoordinate(lat: number, lon: number): boolean {
+	return (
+		Number.isFinite(lat) &&
+		lat >= -90 &&
+		lat <= 90 &&
+		Number.isFinite(lon) &&
+		lon >= -180 &&
+		lon <= 180
+	);
 }
 
 function parseTrackPoint(el: Element): TrackPoint | null {
 	const lat = Number.parseFloat(el.getAttribute('lat') ?? '');
 	const lon = Number.parseFloat(el.getAttribute('lon') ?? '');
-	if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+	if (!isValidCoordinate(lat, lon)) return null;
 	const eleText = textOfFirstChild(el, 'ele');
 	if (eleText != null) {
 		const ele = Number.parseFloat(eleText);
@@ -77,7 +116,7 @@ function parseWaypoints(root: Element): Waypoint[] {
 	for (const w of childrenByLocalName(root, 'wpt')) {
 		const lat = Number.parseFloat(w.getAttribute('lat') ?? '');
 		const lon = Number.parseFloat(w.getAttribute('lon') ?? '');
-		if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+		if (!isValidCoordinate(lat, lon)) continue;
 		const wpt: Waypoint = { lat, lon };
 		const eleText = textOfFirstChild(w, 'ele');
 		if (eleText != null) {

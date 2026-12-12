@@ -26,11 +26,11 @@ export function serializeGpx(gpx: Gpx, version: string): string {
 	for (const wpt of gpx.waypoints) {
 		lines.push(serializeWaypoint(wpt));
 	}
-	for (const trk of gpx.tracks) {
-		lines.push(serializeTrack(trk));
-	}
 	for (const rte of gpx.routes) {
 		lines.push(`  ${rte.rawXml.trim()}`);
+	}
+	for (const trk of gpx.tracks) {
+		lines.push(serializeTrack(trk));
 	}
 
 	lines.push('</gpx>');

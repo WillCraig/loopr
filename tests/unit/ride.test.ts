@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeSummary, parseGpx, repeat } from '$lib/gpx';
+import { MAX_TRACK_POINTS, computeSummary, parseGpx, repeat } from '$lib/gpx';
 import {
 	buildDownload,
 	commuteCoversTarget,
@@ -44,10 +44,42 @@ describe('listTracks', () => {
 	it('lists every track name, distance, gain, and point count', () => {
 		const listings = listTracks(parseGpx(TWO_TRACKS));
 		expect(listings.map((t) => t.name)).toEqual(['Short Loop', 'Long Loop']);
-		expect(listings[1].distanceMeters).toBeGreaterThan(listings[0].distanceMeters);
+		expect(listings[1].distanceMeters).toBeGreaterThan(listings[0].distanceMeters!);
 		expect(listings[1].gainMeters).toBeGreaterThan(0);
 		expect(listings[0].pointCount).toBe(5);
 		expect(listings[1].pointCount).toBe(5);
+	});
+
+	it('lists an over-budget track by name and count only, without pricing it', () => {
+		const huge: Gpx = {
+			tracks: [
+				{
+					name: 'Huge',
+					points: Array.from({ length: MAX_TRACK_POINTS + 1 }, () => ({
+						lat: 0,
+						lon: 0,
+						ele: 0
+					}))
+				},
+				{
+					name: 'Small',
+					points: [
+						{ lat: 0, lon: 0, ele: 0 },
+						{ lat: 0.001, lon: 0, ele: 5 },
+						{ lat: 0, lon: 0, ele: 0 }
+					]
+				}
+			],
+			waypoints: [],
+			routes: []
+		};
+		const listings = listTracks(huge);
+		expect(listings[0].name).toBe('Huge');
+		expect(listings[0].pointCount).toBe(MAX_TRACK_POINTS + 1);
+		expect(listings[0].distanceMeters).toBeNull();
+		expect(listings[0].gainMeters).toBeNull();
+		expect(listings[1].distanceMeters).toBeGreaterThan(0);
+		expect(listings[1].gainMeters).toBe(5);
 	});
 
 	it('names the first track of a multi-track commute', () => {

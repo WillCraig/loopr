@@ -10,6 +10,7 @@
 		formatElevationInput
 	} from '$lib/format';
 	import type { Units } from '$lib/gpx';
+	import { handleRadiogroupKeydown } from '$lib/radiogroup';
 	import ErrorBlock from './ErrorBlock.svelte';
 
 	export type Mode = 'laps' | 'distance' | 'elevation';
@@ -169,12 +170,24 @@
 </script>
 
 <div>
-	<div class="lap-mode lap-mode--seg" role="radiogroup" aria-label="Lap configuration mode">
+	<!-- svelte-ignore a11y_interactive_supports_focus -->
+	<div
+		class="lap-mode lap-mode--seg"
+		role="radiogroup"
+		aria-label="Lap configuration mode"
+		onkeydown={(e) =>
+			handleRadiogroupKeydown(e, (i) => {
+				const modes: Mode[] = ['laps', 'distance', 'elevation'];
+				const next = modes[i];
+				if (next) onMode(next);
+			})}
+	>
 		<button
 			type="button"
 			data-on={mode === 'laps' ? '1' : '0'}
 			role="radio"
 			aria-checked={mode === 'laps'}
+			tabindex={mode === 'laps' ? 0 : -1}
 			onclick={() => onMode('laps')}>Number of laps</button
 		>
 		<button
@@ -182,6 +195,7 @@
 			data-on={mode === 'distance' ? '1' : '0'}
 			role="radio"
 			aria-checked={mode === 'distance'}
+			tabindex={mode === 'distance' ? 0 : -1}
 			onclick={() => onMode('distance')}>Minimum distance</button
 		>
 		<button
@@ -189,6 +203,7 @@
 			data-on={mode === 'elevation' ? '1' : '0'}
 			role="radio"
 			aria-checked={mode === 'elevation'}
+			tabindex={mode === 'elevation' ? 0 : -1}
 			onclick={() => onMode('elevation')}>{ELEVATION_TAB_LABEL}</button
 		>
 	</div>

@@ -37,12 +37,22 @@ export interface Route {
 	rawXml: string;
 }
 
+/** A track the parser dropped because it had fewer than two points. Kept so
+ *  the UI can name what was ignored instead of discarding it silently. */
+export interface DroppedTrack {
+	name?: string;
+	pointCount: number;
+}
+
 /** Root document shape. */
 export interface Gpx {
 	tracks: Track[];
 	waypoints: Waypoint[];
 	routes: Route[];
 	metadata?: { name?: string; creator?: string };
+	/** Tracks omitted for having fewer than two points. Present only when at
+	 *  least one was dropped; never serialized. */
+	droppedTracks?: DroppedTrack[];
 }
 
 export type Units = 'mi' | 'km';
@@ -97,6 +107,43 @@ export interface CommuteSummary {
 	smoothedElevationLoss: number;
 	/** Same units as {@link distance}. */
 	unknownDistance: number;
+}
+
+/**
+ * Unit-neutral per-track geometry, in meters. Nothing here depends on the
+ * rider's lap count or display units (`distancePerLap` is the verified seed
+ * lap's own length, `seedMeters`, not `totalMeters / laps`), so one
+ * computation can feed every consumer and unit conversion happens at the edge.
+ */
+export interface TrackMetersSummary {
+	name: string;
+	laps: number;
+	/** Length of the one verified seed lap, in meters. */
+	seedMeters: number;
+	totalMeters: number;
+	gainMeters: number;
+	lossMeters: number;
+	smoothedGainMeters: number;
+	smoothedLossMeters: number;
+	unknownMeters: number;
+	maxGradientPct: number;
+}
+
+/** Unit-neutral commute geometry, in meters. See {@link TrackMetersSummary}. */
+export interface CommuteMetersSummary {
+	distanceMeters: number;
+	gainMeters: number;
+	lossMeters: number;
+	smoothedGainMeters: number;
+	smoothedLossMeters: number;
+	unknownMeters: number;
+}
+
+/** A whole-file summary in meters, before any display-unit conversion. */
+export interface MetersSummary {
+	laps: number;
+	tracks: TrackMetersSummary[];
+	commute?: CommuteMetersSummary;
 }
 
 /** Hard cap on how many laps loopr will emit. Mirrors the UI's input range and
