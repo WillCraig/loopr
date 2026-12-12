@@ -2,6 +2,7 @@
 	import {
 		GpxParseError,
 		LapCapExceededError,
+		LapPinsUnplaceableError,
 		MAX_TRACK_POINTS,
 		NoTrackError,
 		buildDownload,
@@ -12,6 +13,7 @@
 		fileMaxGradientPct,
 		gpxIsPointToPoint,
 		isPointToPoint,
+		lapPinStepMeters,
 		lapSeed,
 		listTracks,
 		loopIsClosed,
@@ -404,6 +406,17 @@
 	);
 	const saveCommuteOnly = $derived(commuteOnly && coversTarget);
 
+	/** Lap markers asked for cannot be spaced distinctly on this loop. Only
+	 *  blocks the download while markers are on; markers-off rides (and a
+	 *  commute saved by itself, which carries no lap pins) stay available. */
+	const lapPinsUnplaceable = $derived(
+		addMarkers &&
+			!saveCommuteOnly &&
+			effectiveLaps > 1 &&
+			lapDistanceMeters !== null &&
+			lapPinStepMeters(lapDistanceMeters, effectiveLaps) === null
+	);
+
 	const defaultRidename = $derived(
 		suggestedRideName({
 			trackName: sourceTrackName,
@@ -496,8 +509,17 @@
 		if (askedCounts && exceedsPointBudget(askedCounts)) return null;
 		try {
 			return downloadRide();
-		} catch {
-			return null;
+		} catch (e) {
+			// Markers that cannot be spaced should not hide the route preview;
+			// the download stays blocked with its reason until they are off.
+			if (!(e instanceof LapPinsUnplaceableError)) return null;
+			const plan = planFor(effectiveLaps);
+			if (!plan) return null;
+			try {
+				return buildDownload({ ...plan, markers: false });
+			} catch {
+				return null;
+			}
 		}
 	});
 
@@ -515,6 +537,10 @@
 			// figures at all, and the budget is the real blocker.
 			downloadEnabled = false;
 			disabledReason = pointBudgetError.detail;
+		} else if (lapPinsUnplaceable) {
+			downloadEnabled = false;
+			disabledReason =
+				'This loop is too short to space that many lap markers apart. Use fewer laps or a longer loop, or turn markers off.';
 		} else if (mode === 'elevation' && !saveCommuteOnly && loopClimb && loopClimb.raw <= 0) {
 			downloadEnabled = false;
 			disabledReason =
@@ -773,6 +799,12 @@
 				error = {
 					title: 'That would need more than 100 laps',
 					detail: 'Try a longer base loop or a smaller target distance.'
+				};
+			} else if (e instanceof LapPinsUnplaceableError) {
+				error = {
+					title: 'Lap markers cannot be spaced on this loop',
+					detail:
+						'This loop is too short to space that many lap markers apart. Use fewer laps or a longer loop, or turn markers off.'
 				};
 			} else {
 				error = {

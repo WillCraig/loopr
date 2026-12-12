@@ -40,3 +40,16 @@ export class LapCapExceededError extends Error {
 		this.name = 'LapCapExceededError';
 	}
 }
+
+export class LapPinsUnplaceableError extends Error {
+	constructor(
+		public readonly lapCount: number,
+		public readonly loopDistanceMeters: number,
+		public readonly minStepMeters: number
+	) {
+		super(
+			`${lapCount} lap pins cannot be spaced at least ${minStepMeters} m apart on a ${Math.round(loopDistanceMeters)} m loop`
+		);
+		this.name = 'LapPinsUnplaceableError';
+	}
+}
