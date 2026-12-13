@@ -1,8 +1,18 @@
 name: ci
 
 on:
+  # Push to main + PRs only: a branch push that already has an open PR
+  # otherwise runs this workflow twice for one SHA (push + pull_request).
+  # Matches test.yml's existing trigger shape.
   push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'LICENSE'
   pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'LICENSE'
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -16,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -24,7 +34,7 @@ jobs:
         uses: oven-sh/setup-bun@v2
 
       - name: Cache Bun install
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -34,6 +44,12 @@ jobs:
 
       - name: Typecheck
         run: bun run check
+
+      # Lint lives here (not in test.yml) so each check runs exactly once
+      # per PR: ci triggers are a superset of test.yml's, so test.yml's
+      # functional job no longer repeats verify + unit.
+      - name: Lint
+        run: bun run lint
 
       - name: Unit tests
         run: bun run test:unit -- --run
@@ -83,7 +99,7 @@ jobs:
 
       - name: Upload Lighthouse results
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lighthouse
           path: .lighthouseci
