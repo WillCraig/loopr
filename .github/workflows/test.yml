@@ -3,14 +3,8 @@ name: test
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - '**/*.md'
-      - 'LICENSE'
   pull_request:
     branches: [main]
-    paths-ignore:
-      - '**/*.md'
-      - 'LICENSE'
   workflow_dispatch:
     inputs:
       update_snapshots:
@@ -44,9 +38,10 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      # No verify/unit here: ci.yml runs typecheck, lint, and unit tests
-      # on every event that triggers this workflow (its triggers are a
-      # superset), so repeating them only delayed the e2e tests.
+      - name: Type and lint checks
+        run: bun run verify
+
+      - run: bun run test:unit -- --run
 
       - name: Get Playwright version
         id: playwright-version

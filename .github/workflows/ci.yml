@@ -1,18 +1,9 @@
 name: ci
 
 on:
-  # Push to main + PRs only: a branch push that already has an open PR
-  # otherwise runs this workflow twice for one SHA (push + pull_request).
-  # Matches test.yml's existing trigger shape.
   push:
-    branches: [main]
-    paths-ignore:
-      - '**/*.md'
-      - 'LICENSE'
   pull_request:
-    paths-ignore:
-      - '**/*.md'
-      - 'LICENSE'
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -45,9 +36,6 @@ jobs:
       - name: Typecheck
         run: bun run check
 
-      # Lint lives here (not in test.yml) so each check runs exactly once
-      # per PR: ci triggers are a superset of test.yml's, so test.yml's
-      # functional job no longer repeats verify + unit.
       - name: Lint
         run: bun run lint
 
