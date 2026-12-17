@@ -3,6 +3,7 @@ name: ci
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -16,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -24,7 +25,7 @@ jobs:
         uses: oven-sh/setup-bun@v2
 
       - name: Cache Bun install
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -34,6 +35,9 @@ jobs:
 
       - name: Typecheck
         run: bun run check
+
+      - name: Lint
+        run: bun run lint
 
       - name: Unit tests
         run: bun run test:unit -- --run
@@ -83,7 +87,7 @@ jobs:
 
       - name: Upload Lighthouse results
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lighthouse
           path: .lighthouseci

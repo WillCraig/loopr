@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -30,7 +30,7 @@ jobs:
         uses: oven-sh/setup-bun@v2
 
       - name: Cache Bun install
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -48,20 +48,24 @@ jobs:
         run: echo "version=$(bunx playwright --version | awk '{print $NF}')" >> "$GITHUB_OUTPUT"
 
       - name: Cache Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
           restore-keys: playwright-${{ runner.os }}-
 
       # --with-deps downloads ~137 MB of apt packages. Those debs are not in
-      # the browser cache. Keep them here so the visual job does not download
-      # the same set from the Ubuntu mirror at the same time.
+      # the browser cache. Cache them here so both jobs install from local
+      # debs instead of the Ubuntu mirror.
       - name: Cache Playwright system packages
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/playwright-apt
           key: playwright-apt-ubuntu-24.04-${{ steps.playwright-version.outputs.version }}
+          # Debs are Ubuntu packages, not Playwright-versioned artifacts:
+          # on a Playwright bump, reuse the previous set instead of a
+          # cold ~137 MB mirror download (7-10 min on the 2026-12-08 run).
+          restore-keys: playwright-apt-ubuntu-24.04-
 
       - name: Install Playwright browsers
         timeout-minutes: 25
@@ -85,7 +89,7 @@ jobs:
 
       - name: Upload browser diagnostics
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-functional-report
           path: |
@@ -97,14 +101,17 @@ jobs:
     # Visual baselines are Linux renders. ubuntu-latest is 26.04, which
     # Playwright 1.59.1 cannot install browsers on, so stay on 24.04.
     # Never a GitHub-hosted macos-* runner and never the self-hosted Mac.
-    # After functional so the two jobs do not download the apt set at once.
-    # Still run when functional's tests fail, so a green install can be reused.
-    needs: functional
-    if: ${{ !cancelled() }}
+    # Runs in parallel with functional: each job is a fresh VM that
+    # re-checks-out, re-installs Bun deps, and re-installs Playwright
+    # browsers from cache, so `needs: functional` reused nothing — it
+    # only serialized the two jobs (~90s median) onto one wall clock.
+    # Both jobs restore the same browser/apt caches read-only; the only
+    # shared resource is the Ubuntu mirror, and cache hits mean the apt
+    # set installs from local debs.
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -112,7 +119,7 @@ jobs:
         uses: oven-sh/setup-bun@v2
 
       - name: Cache Bun install
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -125,17 +132,21 @@ jobs:
         run: echo "version=$(bunx playwright --version | awk '{print $NF}')" >> "$GITHUB_OUTPUT"
 
       - name: Cache Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
           restore-keys: playwright-${{ runner.os }}-
 
       - name: Cache Playwright system packages
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/playwright-apt
           key: playwright-apt-ubuntu-24.04-${{ steps.playwright-version.outputs.version }}
+          # Debs are Ubuntu packages, not Playwright-versioned artifacts:
+          # on a Playwright bump, reuse the previous set instead of a
+          # cold ~137 MB mirror download (7-10 min on the 2026-12-08 run).
+          restore-keys: playwright-apt-ubuntu-24.04-
 
       - name: Install visual-test browsers
         timeout-minutes: 25
@@ -164,7 +175,7 @@ jobs:
 
       - name: Upload updated screenshots
         if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.update_snapshots == 'true' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: updated-screenshots
           path: tests/e2e/__screenshots__/
@@ -172,7 +183,7 @@ jobs:
 
       - name: Upload visual diffs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-visual-report
           path: |
